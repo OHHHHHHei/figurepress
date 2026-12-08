@@ -1,0 +1,74 @@
+"""Batch rendering entry points used by the CLI and the persistent MCP server."""
+
+from collections import Counter
+import json
+from pathlib import Path
+
+from pptx_export import pptx_bytes
+from scene import BOXES, normalize
+from vector_export import drawio_bytes, svg_bytes
+
+
+_VECTOR_WRITERS = {'drawio': drawio_bytes, 'pptx': pptx_bytes, 'svg': svg_bytes}
+DEFAULT_FORMATS = tuple(_VECTOR_WRITERS)
+FORMATS = (*DEFAULT_FORMATS, 'png', 'pdf')
+
+
+def _outside_canvas(scene):
+    outside = []
+    for item in scene['items']:
+        if item['kind'] in BOXES:
+            x, y = item['x'], item['y']
+            points = [(x, y), (x + item['w'], y + item['h'])]
+        elif item['kind'] == 'line':
+            points = [(item['x1'], item['y1']), (item['x2'], item['y2'])]
+        else:
+            points = item['points']
+        if any(x < 0 or y < 0 or x > scene['width'] or y > scene['height'] for x, y in points):
+            outside.append(item['id'])
+    return outside
+
+
+def render_figure(scene, output, formats=None, base_dir=None):
+    """Render all requested files from the same validated scene, in paint order."""
+    formats = DEFAULT_FORMATS if formats is None else formats
+    if not isinstance(formats, (list, tuple)) or not formats or not all(f in FORMATS for f in formats):
+        raise ValueError('formats must be a nonempty list of ' + ', '.join(FORMATS))
+    if not isinstance(output, (str, Path)) or not str(output).strip():
+        raise ValueError('output must be a file stem')
+    stem = Path(output).expanduser().resolve()
+    scene = normalize(scene, base_dir)
+    outside = _outside_canvas(scene)
+    # Finish format-specific validation and serialization before writing the first file.
+    documents = {fmt: _VECTOR_WRITERS[fmt](scene) for fmt in dict.fromkeys(formats) if fmt in _VECTOR_WRITERS}
+    if 'png' in formats or 'pdf' in formats:
+        svg = documents.get('svg') or svg_bytes(scene)
+    if 'png' in formats:
+        from png_export import png_from_svg
+        documents['png'] = png_from_svg(svg)
+    if 'pdf' in formats:
+        from pdf_export import pdf_from_svg
+        documents['pdf'] = pdf_from_svg(svg)
+    stem.parent.mkdir(parents=True, exist_ok=True)
+    files = {}
+    for fmt, data in documents.items():
+        dest = stem.parent / (stem.name + '.' + fmt)
+        dest.write_bytes(data)
+        files[fmt] = str(dest)
+    result = {'files': files, 'objects': len(scene['items']), 'kinds': dict(Counter(i['kind'] for i in scene['items'])),
+              'outside_canvas': outside}
+    if 'png' in formats:
+        result['png_renderer'] = 'resvg (scene preview)'
+    return result
+
+
+def render_file(source, output, formats=None, *, svg=False):
+    source = Path(source).expanduser().resolve()
+    if svg:
+        from svg_import import scene_from_svg
+        if (formats is None or 'svg' in formats) and Path(str(output) + '.svg').expanduser().resolve() == source:
+            raise ValueError('the output SVG would replace the reference; choose a different output stem')
+        scene = scene_from_svg(source)
+    else:
+        scene = json.loads(source.read_text(encoding='utf-8'))
+    return render_figure(scene, output, formats, source.parent)

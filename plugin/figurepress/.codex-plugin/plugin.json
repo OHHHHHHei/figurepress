@@ -1,0 +1,12 @@
+{
+  "name": "figurepress",
+  "version": "0.1.0",
+  "description": "Turn flat SVG references and scene descriptions into editable scientific illustrations.",
+  "skills": "./skills/",
+  "mcpServers": "./.mcp.json",
+  "interface": {
+    "displayName": "FigurePress",
+    "shortDescription": "Create editable PowerPoint, draw.io and SVG research figures.",
+    "category": "Productivity"
+  }
+}

@@ -1,0 +1,18 @@
+---
+name: draw-research-figure
+description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.io、PowerPoint/WPS 文件和 SVG，支持导出矢量 PDF，也能按对象修改已有的 .drawio 文件。适合要求保留文字、形状、箭头、表格或图表的科研插图。
+---
+
+# 绘制可编辑科研图
+
+用户指定 draw.io 时交付 `.drawio`，指定 PowerPoint 或 WPS 时交付 `.pptx`。`output` 使用工作区内的绝对路径。生成工具接收文件名前缀，编辑和预览工具接收含扩展名的路径。
+
+- **已有 `.drawio`。** 用 `inspect_drawio` 读取指定页，依据标签、分组和箭头端点选定对象 ID。把改动合并成一次 `edit_drawio` 调用，通常交付一个新的 `.drawio` 副本。多页、富文本和连接关系见[原生文件编辑](references/drawio.md)。
+- **本地 SVG 参考图。** 用 `render_svg_reference` 直接读取文件，传入 `source`、`output`、`formats`。若返回某个图形或样式不受支持，查看原图，把该图按下一种方式构成场景。见[可直接导入的 SVG 元素](references/svg.md)。
+- **图片、研究说明或新设计。** 先看参考图或读研究内容，辨认文字、数据、箭头方向和版面。一张图写成一个场景，使用稳定 ID 和有先后顺序的对象。连接两个节点时指定 `from`、`to`。表格录入单元格，图表录入数据。无法辨读的数据留待核对。照片或纹理只裁出实际需要的局部作为 `image`。用一次 `render_figure` 编译，后续修改场景可再次生成。字段与示例见[场景格式](references/scene.md)。
+
+`render_figure` 接收内联 `scene` 或本地 `scene_path`。只传其中一项。`formats` 可按交付要求写成 `["drawio"]` 或 `["drawio", "pptx", "svg"]`。检查返回的 `outside_canvas` 是否含意外的越界对象。
+
+交付 PDF 时，将 `pdf` 加入 `formats` 即可从场景或支持的 SVG 直接生成。用户已经修改过 `.drawio` 或 `.pptx` 时，用 `export_document_pdf` 读取保存后的文档，按打印布局输出所有页面；`source` 和 `output` 使用含扩展名的绝对路径。
+
+可用 SVG 检查图形和文字位置。插件的 Python 环境提供 `resvg` 时，一次请求 `["drawio","png"]` 即可写出原生文件和同尺寸的场景预览。需要核对交付文件在应用内的实际外观时，用 `render_preview` 从该 `.drawio` 或 `.pptx` 生成 PNG，打开 PNG 对照参考图的标签、连接、换行和边界。按存在的问题改对象并重绘。反馈交付文件的路径，预览注明实际渲染器。

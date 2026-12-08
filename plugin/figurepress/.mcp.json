@@ -1,0 +1,9 @@
+{
+  "mcpServers": {
+    "figurepress": {
+      "command": "python3",
+      "args": ["./server.py"],
+      "cwd": "."
+    }
+  }
+}

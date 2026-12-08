@@ -1,0 +1,22 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="760" height="290" viewBox="0 0 760 290" font-family="Arial" fill="#18353A">
+  <title>Observation processing workflow</title>
+  <defs>
+    <marker id="arrow" viewBox="0 0 8 8" markerWidth="5" markerHeight="5" refX="8" refY="4" orient="auto">
+      <polygon points="0,0 8,4 0,8" fill="#36756D"/>
+    </marker>
+  </defs>
+  <text id="heading" x="38" y="48" font-size="26" font-weight="bold">Observation processing</text>
+  <g fill="#EAF5F3" stroke="#36756D" stroke-width="2">
+    <rect id="station" x="38" y="113" width="178" height="78" rx="11"/>
+    <polygon id="check" points="385,88 467,152 385,216 303,152" fill="#FFF0D9"/>
+    <ellipse id="series" cx="638" cy="152" rx="85" ry="39"/>
+    <line id="observe" x1="216" y1="152" x2="303" y2="152" marker-end="url(#arrow)"/>
+    <line id="publish" x1="467" y1="152" x2="553" y2="152" marker-end="url(#arrow)"/>
+  </g>
+  <g font-size="18" text-anchor="middle">
+    <text id="station-label" x="127" y="158">Station readings</text>
+    <text id="check-label" x="385" y="158">Quality check</text>
+    <text id="series-label" x="638" y="158">Time series</text>
+  </g>
+  <text id="caption" x="38" y="259" font-size="15" fill="#536B70">Each accepted observation contributes one dated measurement.</text>
+</svg>

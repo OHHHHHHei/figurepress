@@ -1,0 +1,18 @@
+{
+  "width": 1000, "height": 520, "background": "#FFFFFF",
+  "defaults": {"fontFamily": "PingFang SC", "fontSize": 17, "textColor": "#163949"},
+  "items": [
+    {"id":"title","kind":"text","x":40,"y":22,"w":920,"h":55,"text":"降水观测与周累计雨量","fontSize":32,"bold":true},
+    {"id":"process-caption","kind":"text","x":40,"y":93,"w":920,"h":30,"text":"A   从观测到汇总","fontSize":19,"bold":true},
+    {"id":"station","kind":"roundRect","x":48,"y":146,"w":234,"h":65,"text":"记录逐日雨量","fill":"#DAF2ED","stroke":"#267369"},
+    {"id":"quality","kind":"roundRect","x":382,"y":146,"w":234,"h":65,"text":"核对缺测与异常值","fill":"#FAECD6","stroke":"#956C2A"},
+    {"id":"weekly","kind":"roundRect","x":716,"y":146,"w":234,"h":65,"text":"按站点汇总完整周","fill":"#E2EBF8","stroke":"#486EA0"},
+    {"id":"readings-to-check","kind":"line","from":"station","to":"quality","arrow":true,"stroke":"#365865","strokeWidth":2},
+    {"id":"verified-to-total","kind":"line","from":"quality","to":"weekly","arrow":true,"stroke":"#365865","strokeWidth":2},
+    {"id":"divider","kind":"line","x1":40,"y1":248,"x2":960,"y2":248,"stroke":"#C5D4D7","strokeWidth":1},
+    {"id":"table-caption","kind":"text","x":40,"y":265,"w":380,"h":35,"text":"B   站点记录（示例数据）","fontSize":19,"bold":true},
+    {"id":"chart-caption","kind":"text","x":493,"y":265,"w":460,"h":35,"text":"C   周累计雨量（mm）","fontSize":19,"bold":true},
+    {"id":"measurements","kind":"table","x":48,"y":318,"w":340,"h":156,"rows":[["站点","周雨量 / mm"],["A","6.2"],["B","9.1"],["C","4.8"]],"stroke":"#A2BEC1","strokeWidth":1,"fill":"#F3F9F8","fontSize":16},
+    {"id":"weekly-totals","kind":"chart","x":496,"y":310,"w":454,"h":171,"labels":["A","B","C"],"values":[6.2,9.1,4.8],"fill":"#388C82","stroke":"#769396","strokeWidth":1,"fontSize":15}
+  ]
+}
