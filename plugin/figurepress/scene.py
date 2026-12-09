@@ -10,11 +10,11 @@ from xml_text import INVALID_XML_CHARS, normalize_newlines
 BOXES = {'rect', 'roundRect', 'ellipse', 'diamond', 'text', 'table', 'chart', 'image'}
 KINDS = BOXES | {'line', 'polyline'}
 SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1)}
-STYLE = {'fill', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontFamily', 'bold', 'align'}
+STYLE = {'fill', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontFamily', 'bold', 'italic', 'align'}
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
-    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow'},
-    'polyline': {'points', 'arrow', 'closed'}, 'table': {'rows'},
+    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed'},
+    'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
 
@@ -75,7 +75,7 @@ def _style(obj, kind):
         raise ValueError('strokeWidth must be zero or positive')
     return {'fill': _color(obj.get('fill', fill), 'fill'), 'stroke': _color(obj.get('stroke', stroke), 'stroke'),
             'strokeWidth': weight, 'fontFamily': family, 'fontSize': _size(obj.get('fontSize', 16), 'fontSize'),
-            'bold': _bool(obj.get('bold', False), 'bold'), 'align': align,
+            'bold': _bool(obj.get('bold', False), 'bold'), 'italic': _bool(obj.get('italic', False), 'italic'), 'align': align,
             'textColor': _color(obj.get('textColor', '#172B3A'), 'textColor', False)}
 
 
@@ -85,9 +85,37 @@ def _list(value, label):
     return value
 
 
+def _text_runs(raw, italic):
+    runs = []
+    for run in _list(raw, 'runs'):
+        _fields(run, {'text', 'italic', 'script'}, 'text run')
+        text = _text(run.get('text'), 'run text')
+        if not text or '\n' in text:
+            raise ValueError('runs need nonempty, single-line text')
+        part = {'text': text, 'italic': _bool(run.get('italic', italic), 'run italic')}
+        if 'script' in run:
+            if run['script'] not in ('sub', 'super'):
+                raise ValueError('run script must be sub or super')
+            part['script'] = run['script']
+        runs.append(part)
+    return runs
+
+
 def port_position(item, side):
     fx, fy = SIDES[side]
     return item['x'] + fx*item['w'], item['y'] + fy*item['h']
+
+
+def _point(value, label):
+    if not isinstance(value, list) or len(value) != 2:
+        raise ValueError(f'{label} must be an [x,y] pair')
+    return [_number(value[0], label + ' x'), _number(value[1], label + ' y')]
+
+
+def line_points(line):
+    """Endpoints plus editable waypoints, or the single quadratic control point."""
+    middle = [line['control']] if 'control' in line else line.get('via', ())
+    return [(line['x1'], line['y1']), *middle, (line['x2'], line['y2'])]
 
 
 def _item(raw, defaults, base_dir):
@@ -95,6 +123,8 @@ def _item(raw, defaults, base_dir):
     if not isinstance(kind, str) or kind not in KINDS:
         raise ValueError(f'unknown kind {kind!r}; choose from {", ".join(sorted(KINDS))}')
     allowed = {'kind', 'id', 'text'} | STYLE | _EXTRA.get(kind, set())
+    if kind in ('text', 'rect', 'roundRect', 'ellipse', 'diamond'):
+        allowed.add('runs')
     if kind in BOXES:
         allowed |= {'x', 'y', 'w', 'h'}
     _fields(raw, allowed, kind)
@@ -102,6 +132,12 @@ def _item(raw, defaults, base_dir):
     if not ident.strip() or any(c in ident for c in '\t\n'):
         raise ValueError('id must be a nonempty, single-line identifier')
     item = {'id': ident, 'kind': kind, **_style({**defaults, **raw}, kind), 'text': _text(raw.get('text', ''), 'text')}
+    if 'runs' in raw:
+        item['runs'] = _text_runs(raw['runs'], item['italic'])
+        label = ''.join(run['text'] for run in item['runs'])
+        if 'text' in raw and item['text'] != label:
+            raise ValueError('text must match the concatenated runs')
+        item['text'] = label
     if item['text'] and kind in ('line', 'polyline', 'table', 'image'):
         raise ValueError(f'use a separate text object for a {kind} label')
     if kind in BOXES:
@@ -109,6 +145,12 @@ def _item(raw, defaults, base_dir):
                     w=_size(raw.get('w'), 'w'), h=_size(raw.get('h'), 'h'))
     if kind == 'line':
         item['arrow'] = _bool(raw.get('arrow', False), 'arrow')
+        if 'via' in raw and 'control' in raw:
+            raise ValueError('a line accepts either via waypoints or a quadratic control point')
+        if 'via' in raw:
+            item['via'] = [_point(p, 'via point') for p in _list(raw['via'], 'via')]
+        if 'control' in raw:
+            item['control'] = _point(raw['control'], 'control')
         for end, n in [('from', 1), ('to', 2)]:
             if end in raw:
                 item[end] = _text(raw[end], end)
@@ -128,9 +170,9 @@ def _item(raw, defaults, base_dir):
     elif kind == 'polyline':
         points = _list(raw.get('points'), 'points')
         closed = _bool(raw.get('closed', False), 'closed')
-        if len(points) < (3 if closed else 2) or any(not isinstance(p, list) or len(p) != 2 for p in points):
+        if len(points) < (3 if closed else 2):
             raise ValueError('points needs at least two [x,y] pairs, or three for a closed polygon')
-        item.update(points=[[_number(x, 'point x'), _number(y, 'point y')] for x, y in points],
+        item.update(points=[_point(p, 'point') for p in points],
                     closed=closed, arrow=_bool(raw.get('arrow', False), 'arrow'))
         if closed and item['arrow']:
             raise ValueError('arrows require an open path')
@@ -154,6 +196,8 @@ def _item(raw, defaults, base_dir):
         else:
             raise ValueError('src must point to a PNG or JPEG image')
         item.update(data=data, mime=mime)
+    if 'dashed' in raw:
+        item['dashed'] = _bool(raw['dashed'], 'dashed')
     return item
 
 
@@ -171,7 +215,12 @@ def _endpoints(line, objects):
         if end not in line:
             continue
         target = objects[line[end]]
-        dx, dy = (other - own for own, other in zip(centers[index], centers[1-index]))
+        toward = centers[1-index]
+        if 'control' in line:
+            toward = line['control']
+        elif 'via' in line:
+            toward = line['via'][0 if end == 'from' else -1]
+        dx, dy = (other - own for own, other in zip(centers[index], toward))
         if abs(dx) * target['h'] >= abs(dy) * target['w']:
             auto = 'right' if dx >= 0 else 'left'
         else:

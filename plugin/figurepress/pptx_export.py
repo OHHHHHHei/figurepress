@@ -4,6 +4,8 @@ from html import escape
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
+from scene import line_points
+
 
 _OPENXML = 'http://schemas.openxmlformats.org/'
 _P = _OPENXML + 'presentationml/2006/main'
@@ -69,20 +71,30 @@ def _line_style(item, *, arrow=False, tag='a:ln'):
     if item['strokeWidth'] == 0 or item['stroke'] == 'none':
         return f'<{tag}><a:noFill/></{tag}>'
     tip = '<a:tailEnd type="triangle"/>' if arrow else ''
-    return f'<{tag} w="{_emu(item["strokeWidth"])}">{_fill(item["stroke"])}{tip}</{tag}>'
+    dash = '<a:prstDash val="dash"/>' if item.get('dashed') else ''
+    return f'<{tag} w="{_emu(item["strokeWidth"])}">{_fill(item["stroke"])}{dash}{tip}</{tag}>'
 
 
-def _font(item, tag='a:rPr'):
+def _font(item, tag='a:rPr', run=None):
     family = escape(item['fontFamily'])
     face = ''.join(f'<a:{script} typeface="{family}"/>' for script in ('latin', 'ea', 'cs'))
     size = round(item['fontSize'] * 75)  # OOXML uses hundredths of a point.
     if not 100 <= size <= 400000:
         raise ValueError('PPTX fontSize must represent 1 to 4000 points (4/3 to 5333.33 px)')
-    return f'<{tag} sz="{size}" b="{int(item["bold"])}">{_fill(item["textColor"])}{face}</{tag}>'
+    italic = item.get('italic') if run is None else run['italic']
+    attrs = ' i="1"' if italic else ''
+    if run is not None and 'script' in run:
+        # DrawingML applies its own script-size reduction when baseline is set.
+        baseline = 30000 if run['script'] == 'super' else -25000
+        attrs += f' baseline="{baseline}"'
+    return f'<{tag} sz="{size}" b="{int(item["bold"])}"{attrs}>{_fill(item["textColor"])}{face}</{tag}>'
 
 
 def _paragraphs(text, item):
     align = {'left': 'l', 'center': 'ctr', 'right': 'r'}[item['align']]
+    if 'runs' in item:
+        runs = ''.join(f'<a:r>{_font(item, run=run)}<a:t>{escape(run["text"])}</a:t></a:r>' for run in item['runs'])
+        return f'<a:p><a:pPr algn="{align}"/>{runs}</a:p>'
     font = _font(item)
     return ''.join(f'<a:p><a:pPr algn="{align}"/><a:r>{font}<a:t>{escape(line)}</a:t></a:r></a:p>'
                    for line in text.split('\n'))
@@ -110,20 +122,24 @@ def _preset(name):
     return f'<a:prstGeom prst="{name}"><a:avLst/></a:prstGeom>'
 
 
-def _polyline(ident, item):
-    pts = item['points']
+def _freeform(ident, item):
+    # Office importers can reroute a p:cxnSp to its terminals on open. A native
+    # editable freeform preserves the explicit bends or Bézier geometry instead.
+    pts = line_points(item) if item['kind'] == 'line' else item['points']
     xs, ys = zip(*pts)
     left, top = min(xs), min(ys)
     w, h = max(xs) - left, max(ys) - top
-    commands = []
-    for i, (x, y) in enumerate(pts):
-        tag = 'a:lnTo' if i else 'a:moveTo'
-        commands.append(f'<{tag}><a:pt x="{_emu(x-left)}" y="{_emu(y-top)}"/></{tag}>')
-    if item['closed']:
+    positions = [f'<a:pt x="{_emu(x-left)}" y="{_emu(y-top)}"/>' for x, y in pts]
+    commands = [f'<a:moveTo>{positions[0]}</a:moveTo>']
+    if 'control' in item:
+        commands.append(f'<a:quadBezTo>{positions[1]}{positions[2]}</a:quadBezTo>')
+    else:
+        commands.extend(f'<a:lnTo>{pt}</a:lnTo>' for pt in positions[1:])
+    if item.get('closed'):
         commands.append('<a:close/>')
     geom = (f'<a:custGeom><a:pathLst><a:path w="{max(1, _emu(w))}" h="{max(1, _emu(h))}">'
             f'{"".join(commands)}</a:path></a:pathLst></a:custGeom>')
-    fill = item['fill'] if item['closed'] else 'none'
+    fill = item['fill'] if item.get('closed') else 'none'
     return _shape(ident, item, geom, _transform(left, top, w, h), fill)
 
 
@@ -305,10 +321,10 @@ def pptx_bytes(scene: dict) -> bytes:
         if kind in ('rect', 'roundRect', 'ellipse', 'diamond', 'text'):
             preset = 'rect' if kind == 'text' else kind
             shape = _shape(ident, item, _preset(preset), _box(item), item['fill'])
-        elif kind == 'line':
+        elif kind == 'line' and 'control' not in item and 'via' not in item:
             shape = _connector(ident, item, identifiers)
-        elif kind == 'polyline':
-            shape = _polyline(ident, item)
+        elif kind in ('line', 'polyline'):
+            shape = _freeform(ident, item)
         elif kind == 'table':
             shape = _table(ident, item)
         elif kind == 'chart':
