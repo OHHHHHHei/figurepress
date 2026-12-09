@@ -9,7 +9,7 @@ description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.
 
 - **已有 `.drawio`。** 用 `inspect_drawio` 读取指定页，依据标签、分组和箭头端点选定对象 ID。把改动合并成一次 `edit_drawio` 调用，通常交付一个新的 `.drawio` 副本。多页、富文本和连接关系见[原生文件编辑](references/drawio.md)。
 - **本地 SVG 参考图。** 用 `render_svg_reference` 直接读取文件，传入 `source`、`output`、`formats`。若返回某个图形或样式不受支持，查看原图，把该图按下一种方式构成场景。见[可直接导入的 SVG 元素](references/svg.md)。
-- **图片、研究说明或新设计。** 先看参考图或读研究内容，辨认文字、数据、箭头方向和版面。一张图写成一个场景，使用稳定 ID 和有先后顺序的对象。连接两个节点时指定 `from`、`to`。表格录入单元格，图表录入数据。无法辨读的数据留待核对。照片或纹理只裁出实际需要的局部作为 `image`。用一次 `render_figure` 编译，后续修改场景可再次生成。字段与示例见[场景格式](references/scene.md)。
+- **图片、研究说明或新设计。** 先看参考图或读研究内容，辨认文字、数据、箭头方向和版面。一张图写成一个场景，使用稳定 ID 和有先后顺序的对象。连接两个节点时指定 `from`、`to`。折线用 `via` 指定折点，弧线用 `control` 指定控制点，虚线用 `dashed`。公式用 `runs` 在同一标签内排斜体和上下标。表格录入单元格，图表录入数据。无法辨读的数据留待核对。照片或纹理只裁出实际需要的局部作为 `image`。用一次 `render_figure` 编译，后续修改场景可再次生成。字段与示例见[场景格式](references/scene.md)。
 
 `render_figure` 接收内联 `scene` 或本地 `scene_path`。只传其中一项。`formats` 可按交付要求写成 `["drawio"]` 或 `["drawio", "pptx", "svg"]`。检查返回的 `outside_canvas` 是否含意外的越界对象。
 

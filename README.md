@@ -2,7 +2,7 @@
 
 [English](README.en.md) · [MIT 许可证](LICENSE)
 
-FigurePress 是一个 Codex 插件，也可以作为命令行工具使用。它把科研流程、图形描述或支持的 SVG 参考图生成可编辑的 draw.io 和 PowerPoint/WPS 文件，还能导出 SVG、矢量 PDF 和 PNG。文字、形状、表格和图表可以继续编辑，绑定的箭头会随节点移动。插件也能批量修改已有多页 draw.io 文件中的标签、位置、样式和连接关系。
+FigurePress 是一个 Codex 插件，也可以作为命令行工具使用。它把科研流程、图形描述或支持的 SVG 参考图生成可编辑的 draw.io 和 PowerPoint/WPS 文件，还能导出 SVG、矢量 PDF 和 PNG。文字、形状、表格和图表可以继续编辑，公式标签支持斜体与上下标。在 draw.io 中，绑定的箭头随节点移动。在 PPTX 中，绑定的直线随节点移动，弧线和带折点的路径可以逐点编辑。插件也能批量修改已有多页 draw.io 文件中的标签、位置、样式和连接关系。
 
 图形文件直接写入磁盘，生成和修改 draw.io 文件无需启动桌面应用。从已保存的 draw.io 或 PPTX 文档按打印布局导出 PDF 时，分别使用 draw.io Desktop 和 LibreOffice。
 

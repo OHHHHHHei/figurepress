@@ -6,7 +6,7 @@ from urllib.parse import quote
 from zlib import compressobj
 
 
-from scene import SIDES
+from scene import SIDES, line_points
 
 
 def _num(value):
@@ -84,13 +84,31 @@ def _mx_vertex(cell_id, parent, style, box, text=""):
 
 
 def _mx_paint(item):
-    return f'fillColor={item["fill"]};strokeColor={item["stroke"]};strokeWidth={_num(item["strokeWidth"])};'
+    dash = 'dashed=1;dashPattern=3 3;' if item.get('dashed') else ''
+    return f'fillColor={item["fill"]};strokeColor={item["stroke"]};strokeWidth={_num(item["strokeWidth"])};{dash}'
 
 
 def _mx_type(item):
-    return (f'html=0;whiteSpace=nowrap;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;'
+    rich = 'runs' in item
+    font_style = int(item['bold']) + (2 if item.get('italic') and not rich else 0)
+    return (f'html={int(rich)};whiteSpace=nowrap;verticalAlign=middle;spacing=0;spacingLeft=4;spacingRight=4;'
             f'align={item["align"]};fontFamily={item["fontFamily"]};fontSize={_num(item["fontSize"])};'
-            f'fontStyle={int(item["bold"])};fontColor={item["textColor"]};')
+            f'fontStyle={font_style};fontColor={item["textColor"]};')
+
+
+def _mx_label(item):
+    if 'runs' not in item:
+        return item['text']
+    spans = []
+    for run in item['runs']:
+        content = escape(run['text'], quote=False)
+        if run['italic']:
+            content = f'<i>{content}</i>'
+        if 'script' in run:
+            tag = 'sup' if run['script'] == 'super' else 'sub'
+            content = f'<{tag}>{content}</{tag}>'
+        spans.append(content)
+    return '<span style="white-space:pre">' + ''.join(spans) + '</span>'
 
 
 def _mx_point(point, role=""):
@@ -99,12 +117,11 @@ def _mx_point(point, role=""):
 
 
 def _mx_edge(item, cell_id, parent):
-    if item["kind"] == "line":
-        points = [(item["x1"], item["y1"]), (item["x2"], item["y2"])]
-    else:
-        points = item["points"]
+    points = line_points(item) if item["kind"] == "line" else item["points"]
     style = (f'edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;startArrow=none;'
              f'endArrow={"block" if item["arrow"] else "none"};endFill=1;endSize=6;{_mx_paint(item)}')
+    if 'control' in item:
+        style += 'curved=1;'
     terminals = ""
     geometry = ""
     for field, terminal, port, point in (("from", "source", "exit", points[0]), ("to", "target", "entry", points[-1])):
@@ -150,7 +167,7 @@ def _mx_item(item, cell_id, parent):
         shapes = {"rect": "shape=rectangle;", "text": "text;", "roundRect": "shape=rectangle;rounded=1;arcSize=15;",
                   "ellipse": "shape=ellipse;", "diamond": "shape=rhombus;"}
         style = shapes[kind] + _mx_paint(item) + _mx_type(item)
-    return _mx_vertex(cell_id, parent, style, _box(item), item["text"])
+    return _mx_vertex(cell_id, parent, style, _box(item), _mx_label(item))
 
 
 def drawio_bytes(scene: dict) -> bytes:
@@ -180,25 +197,48 @@ def _svg_text(item):
     lines = item["text"].split("\n")
     size = item["fontSize"]
     first_y = y + h / 2 + size * 0.34 - (len(lines) - 1) * size * 0.6
-    text = [f'<text text-anchor="{anchor}" font-family="{_attr(item["fontFamily"])}" font-size="{_num(size)}" '
-            f'font-weight="{"bold" if item["bold"] else "normal"}" fill="{item["textColor"]}" xml:space="preserve">']
-    for i, line in enumerate(lines):
-        text.append(f'<tspan x="{_num(xpos)}" y="{_num(first_y + i * size * 1.2)}">{escape(line, quote=False)}</tspan>')
+    italic = ' font-style="italic"' if item.get('italic') else ''
+    origin = f' x="{_num(xpos)}" y="{_num(first_y)}" data-figurepress-runs="1"' if 'runs' in item else ''
+    # resvg needs a named alternative when the requested font (often Arial) is absent on Linux.
+    family = f'{_attr(item["fontFamily"])}, Liberation Sans, DejaVu Sans, sans-serif'
+    text = [f'<text text-anchor="{anchor}" font-family="{family}" font-size="{_num(size)}" '
+            f'font-weight="{"bold" if item["bold"] else "normal"}"{italic}{origin} fill="{item["textColor"]}" xml:space="preserve">']
+    if 'runs' in item:
+        previous_shift = 0
+        for run in item['runs']:
+            script = run.get('script')
+            shift = {'sub': 0.21, 'super': -0.43, None: 0}[script] * size
+            # Relative dy keeps the whole formula in one SVG text chunk for start/middle/end alignment.
+            offset = f' dy="{_num(shift - previous_shift)}"' if shift != previous_shift else ''
+            scale = f' font-size="{_num(size * 0.72)}"' if script else ''
+            slant = 'italic' if run['italic'] else 'normal'
+            text.append(f'<tspan{offset}{scale} font-style="{slant}">{escape(run["text"], quote=False)}</tspan>')
+            previous_shift = shift
+    else:
+        for i, line in enumerate(lines):
+            text.append(f'<tspan x="{_num(xpos)}" y="{_num(first_y + i * size * 1.2)}">{escape(line, quote=False)}</tspan>')
     return "".join(text) + '</text>'
 
 
 def _svg_item(item):
     kind, color = item["kind"], item["stroke"]
     stroke = f'stroke="{color}" stroke-width="{_num(item["strokeWidth"])}"'
+    if item.get('dashed'):
+        dash = _num(3 * item['strokeWidth'])
+        stroke += f' stroke-dasharray="{dash} {dash}"'
     fill = item["fill"]
     if kind in ("line", "polyline"):
         marker = f' marker-end="url(#a-{color[1:]})"' if item["arrow"] and color != "none" else ""
-        if kind == "line":
+        if 'control' in item:
+            start, control, end = (f'{_num(x)} {_num(y)}' for x, y in line_points(item))
+            return f'<path d="M {start} Q {control} {end}" {stroke} fill="none"{marker}/>'
+        if kind == "line" and 'via' not in item:
             x1, y1, x2, y2 = (_num(item[key]) for key in ("x1", "y1", "x2", "y2"))
             return f'<line x1="{x1}" y1="{y1}" x2="{x2}" y2="{y2}" {stroke}{marker}/>'
-        tag = "polygon" if item["closed"] else "polyline"
-        points = " ".join(f'{_num(x)},{_num(y)}' for x, y in item["points"])
-        return f'<{tag} points="{points}" {stroke} fill="{fill if item["closed"] else "none"}"{marker}/>'
+        tag = "polygon" if item.get("closed") else "polyline"
+        vertices = line_points(item) if kind == "line" else item["points"]
+        points = " ".join(f'{_num(x)},{_num(y)}' for x, y in vertices)
+        return f'<{tag} points="{points}" {stroke} fill="{fill if item.get("closed") else "none"}"{marker}/>'
     x, y, w, h = _box(item)
     if kind in ("table", "chart"):
         children = "".join(_svg_item(child) for _, child in _parts(item))

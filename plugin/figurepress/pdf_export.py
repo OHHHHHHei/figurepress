@@ -16,7 +16,7 @@ def _renderer():
     if add_brew:
         os.environ[key] = os.pathsep.join(filter(None, (original, str(brew))))
     try:
-        from cairosvg import svg2pdf
+        from cairosvg.surface import PDFSurface, cairo
     except (ImportError, OSError) as exc:
         raise RuntimeError('Scene PDF export requires CairoSVG in the plugin Python environment '
                            'and the Cairo system library. Install with python -m pip install CairoSVG '
@@ -27,7 +27,30 @@ def _renderer():
                 del os.environ[key]
             else:
                 os.environ[key] = original
-    return svg2pdf
+
+    class FigureSurface(PDFSurface):
+        def draw(self, node):
+            anchor = node.get('text-anchor')
+            # CairoSVG anchors each tspan independently. SVG anchors a whole line of relative runs together.
+            if node.tag == 'text' and node.get('data-figurepress-runs') == '1' and anchor in ('middle', 'end'):
+                self.context.save()
+                try:
+                    advance = 0
+                    for run in node.children:
+                        family = run['font-family'].split(',')[0].strip('"\' ')
+                        slant = cairo.FONT_SLANT_ITALIC if run.get('font-style') == 'italic' else cairo.FONT_SLANT_NORMAL
+                        weight = cairo.FONT_WEIGHT_BOLD if run.get('font-weight') == 'bold' else cairo.FONT_WEIGHT_NORMAL
+                        self.context.select_font_face(family, slant, weight)
+                        self.context.set_font_size(float(run['font-size']))
+                        advance += sum(self.context.text_extents(char)[4] for char in run.text)
+                        run['text-anchor'] = 'start'
+                finally:
+                    self.context.restore()
+                node['x'] = str(float(node['x']) - advance * (0.5 if anchor == 'middle' else 1))
+                node['text-anchor'] = 'start'
+            super().draw(node)
+
+    return FigureSurface.convert
 
 
 def pdf_from_svg(svg: bytes) -> bytes:

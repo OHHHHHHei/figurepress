@@ -5,13 +5,30 @@ import json
 from pathlib import Path
 
 from pptx_export import pptx_bytes
-from scene import BOXES, normalize
+from scene import BOXES, line_points, normalize
 from vector_export import drawio_bytes, svg_bytes
 
 
 _VECTOR_WRITERS = {'drawio': drawio_bytes, 'pptx': pptx_bytes, 'svg': svg_bytes}
 DEFAULT_FORMATS = tuple(_VECTOR_WRITERS)
 FORMATS = (*DEFAULT_FORMATS, 'png', 'pdf')
+
+
+def _line_extrema(item):
+    points = line_points(item)
+    if 'control' not in item:
+        return points
+    start, control, end = points
+    extrema = [start, end]
+    # A control point can be outside the canvas while the curve stays inside.
+    for a, b, c in zip(start, control, end):
+        denominator = a - 2*b + c
+        if denominator:
+            t = (a-b) / denominator
+            if 0 < t < 1:
+                extrema.append(tuple((1-t)**2*p + 2*t*(1-t)*q + t*t*r
+                                     for p, q, r in zip(start, control, end)))
+    return extrema
 
 
 def _outside_canvas(scene):
@@ -21,7 +38,7 @@ def _outside_canvas(scene):
             x, y = item['x'], item['y']
             points = [(x, y), (x + item['w'], y + item['h'])]
         elif item['kind'] == 'line':
-            points = [(item['x1'], item['y1']), (item['x2'], item['y2'])]
+            points = _line_extrema(item)
         else:
             points = item['points']
         if any(x < 0 or y < 0 or x > scene['width'] or y > scene['height'] for x, y in points):
