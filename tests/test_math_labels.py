@@ -99,10 +99,12 @@ class MathLabelTest(unittest.TestCase):
             with self.subTest(format=format_name), Image.open(BytesIO(data)) as page:
                 ink = page.convert('L').point(lambda value: 255 if value < 160 else 0)
                 l, c, r = [ink.crop((i*180, 0, (i+1)*180, 50)).getbbox() for i in range(3)]
+                self.assertTrue(all((l, c, r)), 'All three aligned labels must render')
                 self.assertAlmostEqual(l[0], 4, delta=5)
                 self.assertAlmostEqual((c[0] + c[2])/2, 90, delta=5)
                 self.assertAlmostEqual(r[2], 176, delta=5)
                 normal, sup, sub = [ink.crop((i*180, 55, (i+1)*180, 110)).getbbox() for i in range(3)]
+                self.assertTrue(all((normal, sup, sub)), 'The plain label and both scripts must render')
                 self.assertLess(sup[1], normal[1])
                 self.assertGreater(sub[3], normal[3])
 

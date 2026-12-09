@@ -199,7 +199,9 @@ def _svg_text(item):
     first_y = y + h / 2 + size * 0.34 - (len(lines) - 1) * size * 0.6
     italic = ' font-style="italic"' if item.get('italic') else ''
     origin = f' x="{_num(xpos)}" y="{_num(first_y)}" data-figurepress-runs="1"' if 'runs' in item else ''
-    text = [f'<text text-anchor="{anchor}" font-family="{_attr(item["fontFamily"])}" font-size="{_num(size)}" '
+    # resvg needs a named alternative when the requested font (often Arial) is absent on Linux.
+    family = f'{_attr(item["fontFamily"])}, Liberation Sans, DejaVu Sans, sans-serif'
+    text = [f'<text text-anchor="{anchor}" font-family="{family}" font-size="{_num(size)}" '
             f'font-weight="{"bold" if item["bold"] else "normal"}"{italic}{origin} fill="{item["textColor"]}" xml:space="preserve">']
     if 'runs' in item:
         previous_shift = 0
