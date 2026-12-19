@@ -77,18 +77,23 @@ def _path(el, obj, shapes):
 def _item(deck, part, shapes, obj):
     el = shapes[obj['id']][0]
     geo, kind = obj['geometry'], obj['kind']
-    if geo.get('rotation') or (kind != 'line' and (geo.get('flipH') or geo.get('flipV'))):
-        raise ValueError('rotated or mirrored shape')
+    if kind != 'line' and (geo.get('flipH') or geo.get('flipV')):
+        raise ValueError('mirrored shape')
     if kind in ('line', 'freeform'):
         return _path(el, obj, shapes)
     box = {k: geo[k] for k in 'xywh'}
+    if geo.get('rotation'):
+        box['rotation'] = geo['rotation'] % 360
     if kind == 'group':
         tr = pptx.transform(el)
         origin, extent = child(tr, 'chOff'), child(tr, 'chExt')
         if extent is not None and any(extent.get(k) != child(tr, 'ext').get(k) for k in ('cx', 'cy')):
             raise ValueError('scaled group')
         origin_px = [int(origin.get(k))/9525 if origin is not None else 0 for k in 'xy']
-        return dict(kind='group', x=geo['x']-origin_px[0], y=geo['y']-origin_px[1], native=True, items=[])
+        item = dict(kind='group', x=geo['x']-origin_px[0], y=geo['y']-origin_px[1], native=True, items=[])
+        if geo.get('rotation'):
+            item['rotation'] = geo['rotation'] % 360
+        return item
     if kind == 'table':
         return {**box, **_table(el, obj)}
     if kind == 'chart':

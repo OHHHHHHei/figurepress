@@ -15,7 +15,7 @@ description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.
 
 编辑带 `binding` 的对象时，只改一处数据并检查同页引用。对没有绑定的旧图，先核对各处数据的来源。`data_status` 为 `unverifiable` 时说明无法确认一致性。仅在明确知道关联对象、数据行数和数据来源时使用 `bind` 恢复绑定。移动节点或障碍物后，用 `adjusted_connectors` 定位重新布线的对象。
 
-多人或多工具同时修改同一场景时，保留共同的基础 JSON，使用 `merge_scene` 合并当前 JSON 和原生文件的修改。没有冲突才会写出结果，冲突会按对象 ID 和字段返回。导入整套 PPTX 或 draw.io 页面时给 `import_figure` 传 `all_pages:true`，每页会输出一个编号场景。无法读取的单个对象会留在 `issues` 中，同时保留其余可读取对象。
+多人或多工具同时修改同一场景时，保留共同的基础 JSON，使用 `merge_scene` 合并当前 JSON 和原生文件的修改。没有冲突才会写出结果，冲突会按对象 ID、字段和基础值返回。导入整套 PPTX 或 draw.io 页面时给 `import_figure` 传 `all_pages:true`，每页会输出一个编号场景。旋转图形和 draw.io 起点箭头会转换为可编辑场景对象。无法读取的单个对象会留在 `issues` 中，同时保留其余可读取对象。
 
 查找对象时优先用 `query`、`fields` 或 `compact:true` 减少返回内容。多页编辑可在每条改动中指定 `slide` 或 `page`，一次保存。按需用 `validate_figure` 检查文字、间距和路径，用 `render_preview` 加 `ids` 或 `region` 核对修改区域。详见[查找与检查](references/review.md)。
 

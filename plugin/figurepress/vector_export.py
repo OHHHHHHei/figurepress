@@ -87,7 +87,12 @@ def _mx_vertex(cell_id, parent, style, box, text=""):
 
 def _mx_paint(item):
     dash = 'dashed=1;dashPattern=3 3;' if item.get('dashed') else ''
-    return f'fillColor={item["fill"]};strokeColor={item["stroke"]};strokeWidth={_num(item["strokeWidth"])};{dash}'
+    rotation = f'rotation={_num(item["rotation"])};' if item.get('rotation') and not item.get('part') else ''
+    return f'fillColor={item["fill"]};strokeColor={item["stroke"]};strokeWidth={_num(item["strokeWidth"])};{dash}{rotation}'
+
+
+def _mx_rotation(item):
+    return f'rotation={_num(item["rotation"])};' if item.get('rotation') else ''
 
 
 def _mx_type(item):
@@ -203,11 +208,11 @@ def drawio_bytes(scene: dict) -> bytes:
     def write(item, parent):
         cell_id = _id(item)
         if item['kind'] == 'group':
-            chunks.append(_mx_vertex(cell_id, parent, "group;" + _mx_meta(item), _box(item)))
+            chunks.append(_mx_vertex(cell_id, parent, "group;" + _mx_rotation(item) + _mx_meta(item), _box(item)))
             for member in item['children']:
                 write(member, cell_id)
         elif item['kind'] in ('chart', 'table'):
-            style = f'group;fpKind={item["kind"]};fpId={quote(item["id"], safe="")};' + _mx_meta(item)
+            style = f'group;fpKind={item["kind"]};fpId={quote(item["id"], safe="")};' + _mx_paint(item) + _mx_meta(item)
             chunks.append(_mx_vertex(cell_id, parent, style, _box(item)))
             for part, member in _parts(item):
                 member['part'] = part
@@ -281,14 +286,21 @@ def _svg_item(item):
         return f'<{tag} points="{points}" {stroke} fill="{fill if item.get("closed") else "none"}"{marker}/>'
     x, y, w, h = _box(item)
     if kind in ("table", "chart"):
-        children = "".join(_svg_item(child) for _, child in _parts(item))
-        return f'<g transform="translate({_num(x)} {_num(y)})">{children}</g>'
+        children = "".join(_svg_item({key: value for key, value in child.items() if key != 'rotation'})
+                            for _, child in _parts(item))
+        result = f'<g transform="translate({_num(x)} {_num(y)})">{children}</g>'
+        if item.get('rotation'):
+            result = f'<g transform="rotate({_num(item["rotation"])} {_num(x + w / 2)} {_num(y + h / 2)})">{result}</g>'
+        return result
     box = f'x="{_num(x)}" y="{_num(y)}" width="{_num(w)}" height="{_num(h)}"'
     if kind == "image":
         uri = f'data:{item["mime"]};base64,{b64encode(item["data"]).decode("ascii")}'
         background = f'<rect {box} fill="{fill}"/>' if fill != "none" else ""
         border = f'<rect {box} fill="none" {stroke}/>' if color != "none" else ""
-        return f'{background}<image {box} preserveAspectRatio="none" xlink:href="{uri}"/>{border}'
+        result = f'{background}<image {box} preserveAspectRatio="none" xlink:href="{uri}"/>{border}'
+        if item.get('rotation'):
+            result = f'<g transform="rotate({_num(item["rotation"])} {_num(x + w / 2)} {_num(y + h / 2)})">{result}</g>'
+        return result
     paint = f'fill="{fill}" {stroke}'
     if kind == "ellipse":
         shape = f'<ellipse cx="{_num(x + w / 2)}" cy="{_num(y + h / 2)}" rx="{_num(w / 2)}" ry="{_num(h / 2)}" {paint}/>'
@@ -301,7 +313,11 @@ def _svg_item(item):
     else:
         radius = f' rx="{_num(min(w, h) * 0.15)}"' if kind == "roundRect" else ""
         shape = f'<rect {box}{radius} {paint}/>'
-    return shape + _svg_text(item)
+    result = shape + _svg_text(item)
+    if item.get('rotation'):
+        cx, cy = x + w / 2, y + h / 2
+        result = f'<g transform="rotate({_num(item["rotation"])} {_num(cx)} {_num(cy)})">{result}</g>'
+    return result
 
 
 def svg_bytes(scene: dict) -> bytes:

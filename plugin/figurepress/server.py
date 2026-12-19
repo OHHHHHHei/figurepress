@@ -5,6 +5,7 @@ from pathlib import Path
 import sys
 
 from render import FORMATS as OUTPUT_FORMATS, render_figure, render_file
+from api import normalize_formats, validate_tool_arguments
 
 
 def schema(properties, required):
@@ -129,13 +130,13 @@ def call_tool(name, args):
         output = absolute(args.get('output'), 'output')
         from scene_sync import write_imported_scene
         return write_imported_scene(absolute(args['source'], 'source'), output,
-                                    args.get('formats'), slide=args.get('slide', 1), page=args.get('page'),
+                                    normalize_formats(args.get('formats')), slide=args.get('slide', 1), page=args.get('page'),
                                     all_pages=args.get('all_pages', False))
     if name == 'sync_scene':
         output = absolute(args.get('output'), 'output')
         from scene_sync import sync_scene
         return sync_scene(absolute(args['source'], 'source'), absolute(args['native'], 'native'),
-                          output, args.get('formats'))
+                          output, normalize_formats(args.get('formats')))
     if name == 'figurepress_bootstrap':
         from bootstrap import bootstrap
         return bootstrap(args.get('install', False))
@@ -144,12 +145,12 @@ def call_tool(name, args):
         if ('scene' in args) == ('scene_path' in args):
             raise ValueError('provide exactly one of scene or scene_path')
         if 'scene_path' in args:
-            return render_file(absolute(args['scene_path'], 'scene_path'), output, args.get('formats'))
-        return render_figure(args['scene'], output, args.get('formats'), Path(output).parent)
+            return render_file(absolute(args['scene_path'], 'scene_path'), output, normalize_formats(args.get('formats')))
+        return render_figure(args['scene'], output, normalize_formats(args.get('formats')), Path(output).parent)
     if name == 'merge_scene':
         from scene_sync import merge_scene
         return merge_scene(absolute(args['base'], 'base'), absolute(args['current'], 'current'),
-                           absolute(args['native'], 'native'), output, args.get('formats'))
+                           absolute(args['native'], 'native'), output, normalize_formats(args.get('formats')))
     if name == 'preview_diff':
         from visual_diff import visual_diff
         return visual_diff(absolute(args['before'], 'before'), absolute(args['after'], 'after'),
@@ -158,9 +159,9 @@ def call_tool(name, args):
     source = absolute(args.get('source'), 'source')
     if name == 'edit_scene':
         from scene_edit import edit_scene
-        return edit_scene(source, output, args.get('changes'), args.get('formats'))
+        return edit_scene(source, output, args.get('changes'), normalize_formats(args.get('formats')))
     if name == 'render_svg_reference':
-        return render_file(source, output, args.get('formats'), svg=True)
+        return render_file(source, output, normalize_formats(args.get('formats')), svg=True)
     if name == 'edit_pptx':
         from pptx_edit import edit_pptx
         return edit_pptx(source, output, args.get('changes'), args.get('slide', 1),
@@ -214,9 +215,7 @@ def handle(request):
             return rpc_error(ident, -32602, 'unknown tool or invalid arguments')
         result = {}
         try:
-            unknown = args.keys() - tool['inputSchema']['properties'].keys()
-            if unknown:
-                raise ValueError('unknown arguments: ' + ', '.join(sorted(unknown)))
+            validate_tool_arguments(tool, args)
             data = call_tool(name, args)
             text = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
         except (ValueError, OSError, RuntimeError, OverflowError) as exc:

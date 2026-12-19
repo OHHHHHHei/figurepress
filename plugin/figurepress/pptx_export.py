@@ -55,13 +55,15 @@ def _emu(px):
     return round(px * 9525)
 
 
-def _transform(x, y, w, h, *, tag='a:xfrm', flips=''):
-    return (f'<{tag}{flips}><a:off x="{_emu(x)}" y="{_emu(y)}"/>'
+def _transform(x, y, w, h, *, tag='a:xfrm', flips='', rotation=0):
+    angle = f' rot="{round(rotation * 60000)}"' if rotation else ''
+    return (f'<{tag}{flips}{angle}><a:off x="{_emu(x)}" y="{_emu(y)}"/>'
             f'<a:ext cx="{_emu(w)}" cy="{_emu(h)}"/></{tag}>')
 
 
 def _box(item, tag='a:xfrm'):
-    return _transform(item['x'], item['y'], item['w'], item['h'], tag=tag)
+    return _transform(item['x'], item['y'], item['w'], item['h'], tag=tag,
+                      rotation=item.get('rotation', 0))
 
 
 def _fill(color):
