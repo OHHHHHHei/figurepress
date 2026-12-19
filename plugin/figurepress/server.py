@@ -16,20 +16,37 @@ FORMATS = {'type': 'array', 'items': {'type': 'string', 'enum': list(OUTPUT_FORM
            'description': 'Defaults to drawio, pptx and svg. Choose pdf for vector output or png for a scene preview.'}
 OUTPUT = {'type': 'string', 'description': 'Absolute output filename stem. Extensions are appended.'}
 PAGE = {'type': 'string', 'description': 'Exact draw.io page name. Defaults to the first page.'}
-CHANGE = schema({'id': {'type': 'string'}, 'label': {'type': 'string'},
-                 **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')},
+SLIDE = {'type': 'integer', 'minimum': 1, 'description': '1-based slide in presentation order. Defaults to 1.'}
+IDS = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}
+POINT = {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2}
+RUN = schema({'text': {'type': 'string'}, 'italic': {'type': 'boolean'}, 'script': {'enum': ['sub', 'super']}}, ['text'])
+LABEL = {'label': {'type': 'string'}, 'runs': {'type': 'array', 'items': RUN, 'minItems': 1}}
+SHAPE = {'id': {'type': 'string'}, **LABEL, **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')}}
+CHANGE = schema({**SHAPE,
+                 'sourcePoint': POINT, 'targetPoint': POINT, 'control': POINT,
+                 'via': {'type': 'array', 'items': POINT, 'description': 'Bends in order. An empty list clears the route.'},
                  'style': {'type': 'object', 'description': 'Native draw.io style keys and values.'},
                  'source': {'type': 'string'}, 'target': {'type': 'string'}}, ['id'])
+CELL = schema({'row': {'type': 'integer', 'minimum': 1}, 'column': {'type': 'integer', 'minimum': 1},
+               **LABEL, 'style': {'type': 'object'}}, ['row', 'column'])
+PPTX_CHANGE = schema({**SHAPE, 'cells': {'type': 'array', 'items': CELL, 'minItems': 1},
+                      'style': {'type': 'object', 'description': 'fill, stroke, strokeWidth, dashed, arrow, textColor, fontFamily, fontSize, bold, italic, align. Colors #RRGGBB. Sizes in px.'},
+                      'source': {'type': ['string', 'null']}, 'target': {'type': ['string', 'null']}}, ['id'])
 TOOLS = [
     {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
-     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress scene: width, height, and ordered items.'},
+     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph, matrix, distribution, group, repeat. Optional snap in px.'},
                             'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'output'])},
     {'name': 'inspect_drawio', 'description': 'Read an existing native draw.io document and list pages, cells, labels, geometry, and edge terminals.',
-     'inputSchema': schema({'source': PATH, 'page': PAGE}, ['source'])},
+     'inputSchema': schema({'source': PATH, 'page': PAGE, 'ids': IDS}, ['source'])},
     {'name': 'edit_drawio', 'description': 'Batch changes to existing draw.io cells by ID and save the .drawio document.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'page': PAGE, 'changes': {'type': 'array', 'items': CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
+    {'name': 'inspect_pptx', 'description': 'Read a PPTX slide, optionally by shape IDs. Returns slide count, names, text, styles, geometry in px, groups and connector IDs.',
+     'inputSchema': schema({'source': PATH, 'slide': SLIDE, 'ids': IDS}, ['source'])},
+    {'name': 'edit_pptx', 'description': 'Batch-edit shapes, text, runs, table cells and straight connectors by ID on one slide. Save to a .pptx path.',
+     'inputSchema': schema({'source': PATH, 'output': PATH, 'slide': SLIDE,
+                            'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
     {'name': 'render_preview', 'description': 'Rasterize an exported document with an installed renderer for visual review. Returns a PNG path and renderer name.',
@@ -44,9 +61,12 @@ def absolute(value, name):
 
 
 def call_tool(name, args):
+    if name == 'inspect_pptx':
+        from pptx_edit import inspect_pptx
+        return inspect_pptx(absolute(args.get('source'), 'source'), args.get('slide', 1), args.get('ids'))
     if name == 'inspect_drawio':
         from drawio_edit import inspect_diagram
-        return inspect_diagram(absolute(args.get('source'), 'source'), args.get('page'))
+        return inspect_diagram(absolute(args.get('source'), 'source'), args.get('page'), args.get('ids'))
     output = absolute(args.get('output'), 'output')
     if name == 'render_figure':
         if ('scene' in args) == ('scene_path' in args):
@@ -57,6 +77,9 @@ def call_tool(name, args):
     source = absolute(args.get('source'), 'source')
     if name == 'render_svg_reference':
         return render_file(source, output, args.get('formats'), svg=True)
+    if name == 'edit_pptx':
+        from pptx_edit import edit_pptx
+        return edit_pptx(source, output, args.get('changes'), args.get('slide', 1))
     if name == 'edit_drawio':
         from drawio_edit import edit_diagram
         return edit_diagram(source, output, args.get('changes'), args.get('page'))
@@ -71,6 +94,14 @@ def rpc_error(ident, code, message):
     return {'jsonrpc': '2.0', 'id': ident, 'error': {'code': code, 'message': message}}
 
 
+def plugin_version():
+    for name in ('.codex-plugin/plugin.json', '.claude-plugin/plugin.json', 'plugin.json'):
+        manifest = Path(__file__).parent / name
+        if manifest.is_file():
+            return json.loads(manifest.read_text(encoding='utf-8'))['version']
+    return 'dev'
+
+
 def handle(request):
     if not isinstance(request, dict) or request.get('jsonrpc') != '2.0':
         return rpc_error(None, -32600, 'expected a JSON-RPC 2.0 request')
@@ -83,7 +114,7 @@ def handle(request):
         versions = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
         version = params.get('protocolVersion')
         result = {'protocolVersion': version if version in versions else versions[-1], 'capabilities': {'tools': {}},
-                  'serverInfo': {'name': 'figurepress', 'version': '0.1.0'}}
+                  'serverInfo': {'name': 'figurepress', 'version': plugin_version()}}
     elif method == 'ping':
         result = {}
     elif method == 'tools/list':

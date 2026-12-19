@@ -6,19 +6,21 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 
-from scene import SIDES, port_position
+from scene import attach_ports
 
 
 SVG = 'http://www.w3.org/2000/svg'
 SPACE = '{http://www.w3.org/XML/1998/namespace}space'
 NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
-PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'text-anchor', SPACE}
+PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', SPACE}
 GEOMETRY = {
-    'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'}, 'g': {'transform'},
-    'rect': {'x', 'y', 'width', 'height', 'rx', 'ry'}, 'circle': {'cx', 'cy', 'r'},
-    'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y'},
-    'line': {'x1', 'y1', 'x2', 'y2', 'marker-end'}, 'polygon': {'points'},
-    'polyline': {'points', 'marker-end'},
+    'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'},
+    'g': {'transform', 'data-figurepress-kind', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side'},
+    'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background'}, 'circle': {'cx', 'cy', 'r'},
+    'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y', 'data-figurepress-runs'},
+    'line': {'x1', 'y1', 'x2', 'y2', 'marker-end', 'stroke-dasharray'},
+    'path': {'d', 'marker-end', 'stroke-dasharray'}, 'polygon': {'points', 'stroke-dasharray'},
+    'polyline': {'points', 'marker-end', 'stroke-dasharray'},
 }
 COLORS = {'black': '000000', 'white': 'FFFFFF', 'red': 'FF0000', 'green': '008000', 'blue': '0000FF',
           'gray': '808080', 'grey': '808080', 'silver': 'C0C0C0', 'navy': '000080', 'teal': '008080',
@@ -137,6 +139,37 @@ def _plain_text(value, style):
     return ' '.join(value.split())
 
 
+def _italic(style):
+    slant = style.get('font-style', 'normal')
+    if slant not in ('italic', 'normal'):
+        raise _problem(f'Unsupported font-style {slant!r}')
+    return slant == 'italic'
+
+
+def _runs(el, style):
+    size = _length(style.get('font-size', 16))
+    shift, runs = 0, []
+    if (el.text or '').strip() or not len(el):
+        raise _problem('Expected FigurePress formula spans')
+    for span in el:
+        _check(span, {'font-size', 'font-style', 'dy'})
+        if _tag(span) != 'tspan' or len(span) or (span.tail or '').strip() or not span.text:
+            raise _problem('Expected a nonempty formula span')
+        shift += _length(span.get('dy', 0))
+        run = {'text': span.text, 'italic': _italic({**style, **span.attrib})}
+        for script, offset in ((None, 0), ('sub', 0.21), ('super', -0.43)):
+            if math.isclose(shift / size, offset, abs_tol=1e-6):
+                if script:
+                    run['script'] = script
+                break
+        else:
+            raise _problem('Unsupported formula baseline shift')
+        if not math.isclose(_length(span.get('font-size', size)), size*(0.72 if script else 1)):
+            raise _problem('Unsupported formula span size')
+        runs.append(run)
+    return runs
+
+
 def _text_items(el, style, scale, ox, oy):
     if _color(style.get('stroke', 'none')) != 'none':
         raise _problem('Outlined text requires a separate editable approximation')
@@ -156,7 +189,8 @@ def _text_items(el, style, scale, ox, oy):
     family = style.get('font-family', 'Times New Roman').split(',', 1)[0].strip(' "\'')
     generic = {'sans-serif': 'Arial', 'serif': 'Times New Roman', 'monospace': 'Courier New'}
     font = generic.get(family, family)
-    if not len(el):
+    runs = _runs(el, style) if el.get('data-figurepress-runs') == '1' else None
+    if not len(el) or runs:
         lines = [(el, el.get('x', 0), el.get('y', 0))]
     else:
         if (el.text or '').strip():
@@ -170,8 +204,8 @@ def _text_items(el, style, scale, ox, oy):
             lines.append((span, span.get('x'), span.get('y')))
     result = []
     for child, x, y in lines:
-        text = _plain_text(child.text or '', style)
-        if not text:
+        text = ''.join(r['text'] for r in runs) if runs else _plain_text(child.text or '', style)
+        if not text and not (style.get(SPACE) == 'preserve' and len(el) > 1):
             continue
         x, baseline = _length(x)*scale + ox, _length(y)*scale + oy
         # SVG anchors set positions independently of the advance width. Size the text box generously,
@@ -181,30 +215,10 @@ def _text_items(el, style, scale, ox, oy):
         left = {'start': x-4, 'middle': x-width/2, 'end': x-width+4}[anchor]
         result.append(dict(kind='text', x=left, y=baseline-size*0.94, w=width, h=size*1.2,
                            fill='none', stroke='none', text=text, textColor=color, fontSize=size,
-                           fontFamily=font, bold=weight in ('bold', '700'), align=align))
+                           fontFamily=font, bold=weight in ('bold', '700'), italic=_italic(style), align=align))
+        if runs:
+            result[-1]['runs'] = runs
     return result
-
-
-def _attach(items):
-    # Index only cardinal ports. Ambiguous overlaps and near-misses remain coordinate-based.
-    ports = {}
-    for item in items:
-        if item['kind'] not in ('rect', 'roundRect', 'ellipse', 'diamond'):
-            continue
-        for side in SIDES:
-            px, py = port_position(item, side)
-            ports.setdefault((math.floor(px), math.floor(py)), []).append((px, py, item['id'], side))
-    for edge in items:
-        if edge['kind'] != 'line':
-            continue
-        for key, x, y in (('from', edge['x1'], edge['y1']), ('to', edge['x2'], edge['y2'])):
-            bx, by = math.floor(x), math.floor(y)
-            matches = [(ident, side) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
-                       for px, py, ident, side in ports.get((bx+dx, by+dy), ()) if math.hypot(x-px, y-py) <= 0.5]
-            if len(matches) == 1:
-                edge[key], edge[key + 'Side'] = matches[0]
-                suffix = '1' if key == 'from' else '2'
-                del edge['x' + suffix], edge['y' + suffix]
 
 
 def _diamond(points):
@@ -225,6 +239,54 @@ def _diamond(points):
     if turns == {1} or turns == {3}:
         return dict(kind='diamond', x=x, y=y, w=w, h=h)
     return None
+
+
+def _quadratic(el, scale, dx, dy):
+    pair = rf'({NUMBER})[\s,]+({NUMBER})'
+    match = re.fullmatch(rf'\s*M\s*{pair}\s*Q\s*{pair}[\s,]+{pair}\s*', el.get('d', ''))
+    if not match:
+        raise _problem('Unsupported SVG path. Use a single absolute M … Q … curve')
+    x1, y1, cx, cy, x2, y2 = map(_length, match.groups())
+    return dict(kind='line', x1=x1*scale+dx, y1=y1*scale+dy, x2=x2*scale+dx, y2=y2*scale+dy,
+                control=[cx*scale+dx, cy*scale+dy])
+
+
+def _restore_group(el, parts, scale):
+    """Rejoin a FigurePress shape and its label, retaining the visible SVG text."""
+    kind = el.get('data-figurepress-kind')
+    if not parts or kind in ('chart', 'table') or _tag(el[0]) == 'g':
+        return None
+    item, *labels = parts
+    if item['kind'] == 'text':
+        labels = parts
+    if labels:
+        if any(label['kind'] != 'text' for label in labels):
+            return None
+        label = labels[0]
+        if item['kind'] == 'text' and 'data-size' in el.attrib:
+            w, h = _numbers(el.get('data-size'))
+            factor = {'left': 0, 'center': 0.5, 'right': 1}[label['align']]
+            item['x'] += (item['w']-w*scale)*factor
+            item['y'] += (len(labels)*item['h']-h*scale)/2
+            item.update(w=w*scale, h=h*scale)
+        if kind == 'text':
+            item['kind'] = 'text'
+        item.update({k: label[k] for k in ('textColor', 'fontSize', 'fontFamily', 'bold', 'italic', 'align', 'runs')
+                     if k in label})
+        item['text'] = '\n'.join(l['text'] for l in labels)
+    if item['kind'] == 'polyline' and not item['closed'] and kind != 'polyline':
+        points = item.pop('points')
+        item.pop('closed')
+        item.update(kind='line', x1=points[0][0], y1=points[0][1], x2=points[-1][0], y2=points[-1][1])
+        if len(points) > 2:
+            item['via'] = points[1:-1]
+    if item['kind'] == 'line':
+        for end, n in (('from', '1'), ('to', '2')):
+            if el.get('data-' + end):
+                item[end] = el.get('data-' + end)
+                item[end+'Side'] = el.get('data-' + end + '-side')
+                del item['x'+n], item['y'+n]
+    return item
 
 
 def scene_from_svg(path) -> dict:
@@ -250,6 +312,11 @@ def scene_from_svg(path) -> dict:
                 markers[ident] = el
     items = []
     used = set()
+    background = '#FFFFFF'
+    # Earlier versions exported the same n-* groups without the semantic attributes.
+    legacy = (len(root) > 2 and _tag(root[0]) == 'defs' and _tag(root[1]) == 'rect'
+              and set(root[1].attrib) == {'width', 'height', 'fill'}
+              and all(_tag(g) == 'g' and g.get('id', '').startswith('n-') for g in root[2:]))
 
     def emit(item, template):
         ident = template
@@ -262,6 +329,7 @@ def scene_from_svg(path) -> dict:
         items.append(item)
 
     def walk(el, inherited, dx, dy):
+        nonlocal background
         tag = _tag(el)
         if tag in META:
             return
@@ -282,8 +350,18 @@ def scene_from_svg(path) -> dict:
                     raise _problem(f'Unsupported SVG transform {transform!r}. Flatten transforms to coordinates')
                 dx += values[0] * scale
                 dy += values[1] * scale if len(values) == 2 else 0
+            start = len(items)
             for child in el:
                 walk(child, style, dx, dy)
+            if tag == 'g' and ('data-figurepress-kind' in el.attrib or (legacy and el.get('id', '').startswith('n-'))):
+                item = _restore_group(el, items[start:], scale)
+                if item:
+                    used.difference_update(p['id'] for p in items[start:])
+                    del items[start:]
+                    emit(item, el.get('id', '').removeprefix('n-'))
+            return
+        if el.get('data-figurepress-background') == '1' or (legacy and el is root[1]):
+            background = _color(style.get('fill', 'white'))
             return
         if tag == 'text':
             for label in _text_items(el, style, scale, dx, dy):
@@ -306,9 +384,15 @@ def scene_from_svg(path) -> dict:
             rx = length('r' if tag == 'circle' else 'rx')
             ry = length('r' if tag == 'circle' else 'ry')
             item = dict(kind='ellipse', x=length('cx')+dx-rx, y=length('cy')+dy-ry, w=rx*2, h=ry*2)
-        elif tag == 'line':
-            item = dict(kind='line', x1=length('x1')+dx, y1=length('y1')+dy,
-                        x2=length('x2')+dx, y2=length('y2')+dy, arrow=_arrow(el.get('marker-end', ''), markers, stroke))
+        elif tag in ('line', 'path'):
+            if tag == 'path':
+                item = _quadratic(el, scale, dx, dy)
+                if paint['fill'] != 'none':
+                    raise _problem('A quadratic path must have fill="none"')
+            else:
+                item = dict(kind='line', x1=length('x1')+dx, y1=length('y1')+dy,
+                            x2=length('x2')+dx, y2=length('y2')+dy)
+            item['arrow'] = _arrow(el.get('marker-end', ''), markers, stroke)
         else:
             values = _numbers(el.get('points', ''))
             if len(values) < (6 if tag == 'polygon' else 4) or len(values) % 2:
@@ -317,14 +401,21 @@ def scene_from_svg(path) -> dict:
                 raise _problem('Open SVG polylines with fill must be separated into a polygon and line')
             points = [[x*scale+dx, y*scale+dy] for x, y in zip(values[::2], values[1::2])]
             if tag == 'polygon':
-                item = _diamond(points) or dict(kind='polyline', points=points, closed=True, arrow=False)
+                diamond = _diamond(points) if 'stroke-dasharray' not in el.attrib else None
+                item = diamond or dict(kind='polyline', points=points, closed=True, arrow=False)
             else:
                 item = dict(kind='polyline', points=points, closed=False,
                             arrow=_arrow(el.get('marker-end', ''), markers, stroke))
         if 'w' in item and (item['w'] == 0 or item['h'] == 0):
             return
+        if el.get('stroke-dasharray', 'none') != 'none':
+            pattern = _numbers(el.get('stroke-dasharray'))
+            if len(pattern) not in (1, 2) or not all(math.isclose(v*scale, 3*paint['strokeWidth']) for v in pattern):
+                raise _problem('Use equal dashes and gaps of three times the stroke width')
+            item['dashed'] = True
         emit({**item, **paint}, el.get('id'))
 
     walk(root, {}, ox, oy)
-    _attach(items)
-    return dict(width=width, height=height, background='#FFFFFF', items=items)
+    if not any('data-figurepress-kind' in g.attrib for g in root):
+        attach_ports(items)
+    return dict(width=width, height=height, background=background, items=items)

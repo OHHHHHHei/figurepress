@@ -272,8 +272,16 @@ def svg_bytes(scene: dict) -> bytes:
     for color in dict.fromkeys(i["stroke"] for i in scene["items"] if i.get("arrow") and i["stroke"] != "none"):
         chunks.append(f'<marker id="a-{color[1:]}" viewBox="0 0 8 8" refX="8" refY="4" orient="auto" '
                       f'markerWidth="5" markerHeight="5"><path d="M0 0L8 4L0 8Z" fill="{color}"/></marker>')
-    chunks.append(f'</defs><rect width="{w}" height="{h}" fill="{_attr(scene["background"])}"/>')
+    chunks.append(f'</defs><rect data-figurepress-background="1" width="{w}" height="{h}" fill="{_attr(scene["background"])}"/>')
+    flattened = {item['id'] for item in scene['items'] if item['kind'] in ('chart', 'table')}
     for item in scene["items"]:
-        chunks.append(f'<g id="{_attr(_id(item))}">{_svg_item(item)}</g>')
+        # Keep only the semantics that plain SVG cannot express. Geometry stays editable in the SVG.
+        meta = f'data-figurepress-kind="{item["kind"]}"'
+        if item['kind'] == 'text':
+            meta += f' data-size="{_num(item["w"])} {_num(item["h"])}"'
+        for end in ('from', 'to'):
+            if end in item and item[end] not in flattened:
+                meta += f' data-{end}="{_attr(item[end])}" data-{end}-side="{item[end + "Side"]}"'
+        chunks.append(f'<g id="{_attr(_id(item))}" {meta}>{_svg_item(item)}</g>')
     chunks.append('</svg>')
     return "".join(chunks).encode("utf-8")

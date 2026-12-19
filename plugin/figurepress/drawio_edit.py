@@ -9,42 +9,21 @@ import re
 from tempfile import TemporaryDirectory
 from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
-from xml.parsers import expat
 import zlib
 
-from xml_text import INVALID_XML_CHARS, normalize_newlines
+from fields import _point
+from scene import _text_runs
+from vector_export import _mx_label
+from xml_text import INVALID_XML_CHARS, normalize_newlines, parse_xml, tag as _tag, child as _child
 
 
 _GEOMETRY = {'x': 'x', 'y': 'y', 'w': 'width', 'h': 'height'}
+_ROUTE = {'sourcePoint', 'targetPoint', 'via', 'control'}
 _STYLE_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]*\Z')
 
 
-def _xml(data):
-    # Keep the original qualified names and xmlns declarations, including prefixes on user metadata.
-    tree = ET.TreeBuilder(insert_comments=True, insert_pis=True)
-    parser = expat.ParserCreate()
-    parser.StartElementHandler = tree.start
-    parser.EndElementHandler = tree.end
-    parser.CharacterDataHandler = tree.data
-    parser.CommentHandler = tree.comment
-    parser.ProcessingInstructionHandler = tree.pi
-    try:
-        parser.Parse(data, True)
-    except expat.ExpatError as exc:
-        raise ValueError(f'invalid draw.io XML: {exc}') from exc
-    return tree.close()
-
-
-def _tag(node):
-    return node.tag.rsplit(':', 1)[-1] if isinstance(node.tag, str) else ''
-
-
-def _child(node, tag):
-    return next((child for child in node if _tag(child) == tag), None)
-
-
 def _read_page(source, page):
-    doc = _xml(source.read_bytes())
+    doc = parse_xml(source.read_bytes())
     if _tag(doc) == 'mxGraphModel':
         if page not in (None, 'Page 1'):
             raise ValueError('page not found. Available page: Page 1')
@@ -69,7 +48,7 @@ def _read_page(source, page):
         return doc, model, None, names, names[index]
     try:
         data = base64.b64decode(''.join((diagram.text or '').split()), validate=True)
-        model = _xml(unquote(zlib.decompress(data, -15).decode('utf-8'), errors='strict'))
+        model = parse_xml(unquote(zlib.decompress(data, -15).decode('utf-8'), errors='strict'))
     except (ValueError, zlib.error) as exc:
         raise ValueError(f'unreadable compressed draw.io page {names[index]!r}: {exc}') from exc
     if _tag(model) != 'mxGraphModel':
@@ -97,10 +76,12 @@ def _style_map(style):
     return dict(token.split('=', 1) for token in style.split(';') if '=' in token)
 
 
-class _PlainLabel(HTMLParser):
+class _Label(HTMLParser):
     def __init__(self):
         super().__init__(convert_charrefs=True)
         self.parts = []
+        self.runs = []
+        self.inline = set()
         self.block_break = False
 
     def _block(self):
@@ -109,17 +90,24 @@ class _PlainLabel(HTMLParser):
             self.block_break = True
 
     def handle_starttag(self, tag, attrs):
-        if tag == 'br':
+        if tag in ('i', 'sub', 'sup'):
+            self.inline.add(tag)
+        elif tag == 'br':
             self.handle_data('\n')
         elif tag in ('p', 'div', 'li'):
             self._block()
 
     def handle_endtag(self, tag):
+        self.inline.discard(tag)
         if tag in ('p', 'div', 'li'):
             self._block()
 
     def handle_data(self, data):
         self.parts.append(data)
+        run = {'text': data, 'italic': 'i' in self.inline}
+        if 'sub' in self.inline or 'sup' in self.inline:
+            run['script'] = 'sub' if 'sub' in self.inline else 'super'
+        self.runs.append(run)
         self.block_break = False
 
     def text(self, html):
@@ -138,6 +126,24 @@ def _label_field(outer, cell):
         if 'value' not in cell.attrib:
             return outer, 'label'
     return cell, 'value'
+
+
+def _edge_geometry(geometry, curved):
+    def xy(point):
+        return [float(point.get(axis, 0)) for axis in ('x', 'y')]
+
+    route = {}
+    for child in geometry:
+        role = child.get('as')
+        if _tag(child) == 'mxPoint' and role in ('sourcePoint', 'targetPoint'):
+            route[role] = xy(child)
+        elif _tag(child) == 'Array' and role == 'points':
+            points = [xy(p) for p in child if _tag(p) == 'mxPoint']
+            if curved and len(points) == 1:
+                route['control'] = points[0]
+            elif points:
+                route['via'] = points
+    return route
 
 
 def _describe(ident, outer, cell):
@@ -160,20 +166,33 @@ def _describe(ident, outer, cell):
     presentation = {key: value for key, value in settings.items() if key != 'image'}
     if presentation.get('shape', '').startswith('stencil('):
         presentation['shape'] = 'stencil'
-    result = {'id': ident, 'class': kind, 'label': _PlainLabel().text(raw) if settings.get('html') == '1' else raw,
+    label = _Label() if settings.get('html') == '1' else None
+    result = {'id': ident, 'class': kind, 'label': label.text(raw) if label else raw,
               'geometry': box, 'parent': cell.get('parent'), 'style': presentation}
+    if label and raw.startswith('<span style="white-space:pre">') and label.runs:
+        result['runs'] = label.runs
+    if kind == 'edge' and geometry is not None:
+        box.update(_edge_geometry(geometry, settings.get('curved') == '1'))
     for key in ('source', 'target'):
         if key in cell.attrib:
             result[key] = cell.get(key)
     return result
 
 
-def inspect_diagram(source, page=None) -> dict:
+def inspect_diagram(source, page=None, ids=None) -> dict:
     """List editable cells and terminal IDs on the first page or a named page."""
     source = Path(source).expanduser().resolve()
     _, model, _, pages, selected = _read_page(source, page)
+    cells = _cells(model)
+    if ids is not None:
+        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
+            raise ValueError('ids must be a nonempty array of cell IDs')
+        missing = set(ids) - cells.keys()
+        if missing:
+            raise ValueError(f'unknown cell IDs: {sorted(missing)}')
+        cells = {i: cells[i] for i in ids}
     return {'source': str(source), 'page': selected, 'pages': pages,
-            'cells': [_describe(ident, *nodes) for ident, nodes in _cells(model).items()]}
+            'cells': [_describe(ident, *nodes) for ident, nodes in cells.items()]}
 
 
 def _set_style(cell, updates):
@@ -201,12 +220,54 @@ def _set_style(cell, updates):
     cell.set('style', ';'.join(tokens) + (';' if tokens else ''))
 
 
+def _append(parent, tag, **attributes):
+    prefix = parent.tag.rpartition(':')[0]
+    return ET.SubElement(parent, f'{prefix}:{tag}' if prefix else tag, attributes)
+
+
+def _route(cell, geometry, change):
+    if cell.get('edge') != '1':
+        raise ValueError('route points require an edge')
+    for terminal, port in (('source', 'exit'), ('target', 'entry')):
+        role = terminal + 'Point'
+        if terminal not in change and role not in change:
+            continue
+        for child in list(geometry):
+            if _tag(child) == 'mxPoint' and child.get('as') == role:
+                geometry.remove(child)
+        if role in change:
+            if terminal in change:
+                raise ValueError(f'choose {terminal} or {role}')
+            x, y = _point(change[role], role)
+            cell.attrib.pop(terminal, None)
+            _set_style(cell, {terminal + 'Port': None, **{port+k: None for k in ('X', 'Y', 'Dx', 'Dy', 'Perimeter')}})
+            _append(geometry, 'mxPoint', x=str(x), y=str(y), **{'as': role})
+    if 'via' in change or 'control' in change:
+        curved = 'control' in change
+        if curved and 'via' in change:
+            raise ValueError('choose via or control')
+        points = [change['control']] if curved else change['via']
+        if not isinstance(points, list):
+            raise ValueError('via must be an array of points')
+        for child in list(geometry):
+            if _tag(child) == 'Array' and child.get('as') == 'points':
+                geometry.remove(child)
+        _set_style(cell, {'curved': 1 if curved else None})
+        if points:
+            array = _append(geometry, 'Array', **{'as': 'points'})
+            for point in points:
+                x, y = _point(point, 'route point')
+                _append(array, 'mxPoint', x=str(x), y=str(y))
+
+
 def _set_geometry(cell, change):
     geometry = _child(cell, 'mxGeometry')
     if geometry is None:
-        prefix = cell.tag.rpartition(':')[0]
-        tag = f'{prefix}:mxGeometry' if prefix else 'mxGeometry'
-        geometry = ET.SubElement(cell, tag, {'as': 'geometry'})
+        geometry = _append(cell, 'mxGeometry', **{'as': 'geometry'})
+        if cell.get('edge') == '1':
+            geometry.set('relative', '1')
+    if change.keys() & (_ROUTE | {'source', 'target'}):
+        _route(cell, geometry, change)
     for key, attr in _GEOMETRY.items():
         if key not in change:
             continue
@@ -222,13 +283,23 @@ def _edit(change, cells):
     ident = change['id']
     if ident not in cells:
         raise ValueError(f'cell {ident!r} not found on this page')
-    unknown = change.keys() - _GEOMETRY.keys() - {'id', 'label', 'style', 'source', 'target'}
+    unknown = change.keys() - _GEOMETRY.keys() - _ROUTE - {'id', 'label', 'runs', 'style', 'source', 'target'}
     if unknown or len(change) == 1:
-        raise ValueError(f'{ident}: supply label, x, y, w, h, style, source or target')
+        raise ValueError(f'{ident}: supply a supported label, runs, geometry, style, terminal or route change')
     outer, cell = cells[ident]
     if 'style' in change:
         _set_style(cell, change['style'])
-    if 'label' in change:
+    if 'runs' in change:
+        if 'label' in change:
+            raise ValueError(f'{ident}: choose label or runs')
+        # draw.io's cell-wide italic bit would override upright segments.
+        flag = _style_map(cell.get('style', '')).get('fontStyle', '0')
+        font_style = int(flag) if flag.isdigit() else 0
+        runs = _text_runs(change['runs'], bool(font_style & 2))
+        _set_style(cell, {'html': 1, 'fontStyle': font_style & ~2})
+        owner, key = _label_field(outer, cell)
+        owner.set(key, _mx_label({'runs': runs}))
+    elif 'label' in change:
         label = change['label']
         if not isinstance(label, str) or INVALID_XML_CHARS.search(label):
             raise ValueError(f'{ident}: label must be XML-compatible text')
@@ -237,7 +308,7 @@ def _edit(change, cells):
             label = escape(label, quote=False).replace('\n', '<br>')
         owner, key = _label_field(outer, cell)
         owner.set(key, label)
-    if change.keys() & _GEOMETRY.keys():
+    if change.keys() & (_GEOMETRY.keys() | _ROUTE | {'source', 'target'}):
         _set_geometry(cell, change)
     for terminal in ('source', 'target'):
         if terminal not in change:

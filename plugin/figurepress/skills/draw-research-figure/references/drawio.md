@@ -1,6 +1,6 @@
 # Edit an existing draw.io diagram
 
-Use `inspect_drawio` with the saved document path. The result gives the page names and the selected page's editable cells. `page` defaults to the first page and also accepts an exact page name. Match the label, parent group and adjacent edge IDs to identify the intended cells. Pass those IDs to `edit_drawio` in one batch.
+Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selected cells only. The result gives the page names and the selected page's editable cells. `page` defaults to the first page and also accepts an exact page name. Match the label, parent group and adjacent edge IDs to identify the intended cells. Pass those IDs to `edit_drawio` in one batch.
 
 ```json
 {
@@ -16,7 +16,8 @@ Use `inspect_drawio` with the saved document path. The result gives the page nam
 ```
 
 - `x`, `y`, `w`, `h` set native geometry. A normal object's position is relative to its parent group. A cell marked `relative` uses draw.io's native fractional or edge-label coordinates. Move a group by its own ID to move its contents together.
-- `label` replaces the entire displayed label with plain text. Supply real text and line breaks, including literal `<`, `>` and `&`. Replacing rich text drops its inline formatting. Use `style` alone to retain existing rich text.
+- `label` replaces the entire displayed label with plain text. Supply real text and line breaks, including literal `<`, `>` and `&`. Replacing rich text drops its inline formatting. For FigurePress formulas, edit the returned `runs` instead of setting `label`. For example, `{"id":"n-score","runs":[{"text":"P","italic":true},{"text":"new","script":"sub"}]}` keeps a single editable formula. Use `style` alone to retain existing rich text.
+- Read edge points under `geometry`. Write them directly on the change object, e.g. `{"id":"n-edge","sourcePoint":[10,20],"via":[[40,20],[40,80]]}`. A free `sourcePoint` or `targetPoint` detaches that end. Reattach with `source` or `target`. Use `control:[x,y]` for one quadratic curve, `via` for bends, or `via:[]` to clear both.
 - `style` patches individual draw.io keys such as `fillColor`, `strokeColor`, `fontColor`, `fontSize` and `strokeWidth`. Set a key to `null` to restore its inherited value.
 - An edge's `source` and `target` take existing vertex IDs on that page. Moving a connected vertex keeps its attached edges. Use the endpoint fields when the connection itself changes.
 - The default deliverable is an edited `.drawio` copy. If the user requests an in-place edit, `output` can point to `source`. Ordinary XML and compressed pages use the same API. Inspect the edited page to confirm the changes or render an output preview for visual comparison.
