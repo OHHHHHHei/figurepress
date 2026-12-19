@@ -8,7 +8,7 @@ from zipfile import ZipFile
 
 from document_view import pptx_view
 from fields import _fields, _list, _number
-from pptx_data import sync_data
+from pptx_data import bind, sync_data
 from pptx_export import _A, _P, _emu
 from pptx_format import PAINT, TEXT, checked_style, ensure, set_paint, set_text
 import pptx_read as pptx
@@ -209,7 +209,7 @@ def _patch(slide, shapes, size, changes, infer_routes=False):
     if infer_routes:
         infer_bindings(shapes, {key: pptx.geometry(obj[0]) for key, obj in shapes.items()})
     updated, moved, reconnected = {}, {}, set()
-    allowed = pptx.GEOMETRY.keys() | _LABEL | pptx.ENDS.keys() | {'id', 'style', 'cells', 'data'}
+    allowed = pptx.GEOMETRY.keys() | _LABEL | pptx.ENDS.keys() | {'id', 'style', 'cells', 'data', 'bind'}
     for change in changes:
         _fields(change, allowed, 'change')
         ident = change.get('id')
@@ -219,6 +219,8 @@ def _patch(slide, shapes, size, changes, infer_routes=False):
         if change.keys() & pptx.GEOMETRY.keys() and ident not in moved:
             moved[ident] = pptx.geometry(el)
         try:
+            if 'bind' in change:
+                bind(el, change['bind'])
             _edit_shape(el, change)
         except ValueError as error:
             raise ValueError(f'shape {ident}: {error}') from error
@@ -259,7 +261,7 @@ def edit_pptx(source, output, changes, slide=1, *, infer_routes=False):
                 root = pptx.read_part(deck, part)
                 shapes = pptx.index_shapes(root)
                 updated, adjusted = _patch(root, shapes, size, edits, infer_routes)
-                if any(edit.keys() & {'label', 'runs', 'cells', 'data'} for edit in edits):
+                if any(edit.keys() & {'label', 'runs', 'cells', 'data', 'bind'} for edit in edits):
                     synced = sync_data(deck, part, shapes, edits, replacements)
                     updated = list(dict.fromkeys(updated + synced))
                 results.append(dict(slide=number, updated=updated, adjusted_connectors=adjusted))
@@ -269,6 +271,8 @@ def edit_pptx(source, output, changes, slide=1, *, infer_routes=False):
                 for entry in deck.infolist():
                     data = replacements.get(entry.filename)
                     dest.writestr(copy(entry), data if data is not None else deck.read(entry))
+                for name in replacements.keys() - set(deck.namelist()):
+                    dest.writestr(name, replacements[name])
         if output.exists():
             tmp.chmod(output.stat().st_mode)
         tmp.replace(output)

@@ -5,12 +5,14 @@ import json
 import re
 from urllib.parse import unquote
 
-from data_bindings import key, updates_for
+from data_bindings import disagreements, key, parse_binding, updates_for
 from vector_export import chart_parts
 
 
 def metadata(style):
     result = {}
+    if 'fpBus' in style:
+        result['bus'] = unquote(style['fpBus'])
     if 'fpStack' in style:
         result['stack'] = unquote(style['fpStack'])
     if 'fpRoute' in style:
@@ -81,3 +83,65 @@ def linked_edits(objects, changes):
             groups[obj['id']] = obj
     for ident, group in groups.items():
         yield from _layout(group, parts[ident], updates)
+
+
+def _expected(role, count):
+    if role == 'chart':
+        return {f'{field}-{i}' for field in ('label', 'value', 'bar') for i in range(count)} | {'axes'}
+    return {f'r{r}c{c}' for r in range(count+1) for c in range(2)}
+
+
+def bind_parts(ident, cells, spec):
+    """Use stable generated part IDs only when explicit re-binding is requested."""
+    link = parse_binding(spec)
+    yield ident, link
+    if link['role'] in ('value', 'label'):
+        return
+    if not ident.startswith('n-'):
+        raise ValueError('bind requires an original FigurePress group ID')
+    names = _expected(link['role'], link['count'])
+    if link['role'] == 'chart' and 'p-title-'+ident[2:] in cells:
+        names.add('title')
+    for name in sorted(names):
+        part = f'p-{name}-{ident[2:]}'
+        if part not in cells or cells[part][1].get('parent') != ident:
+            raise ValueError(f'cannot restore binding without {part}')
+        yield part, dict(link, part=name)
+
+
+def audit_data(objects):
+    """Check completeness and the visible, scaled bar geometry as well as labels."""
+    entries = list(linked_entries(objects.values()))
+    # A differing value already explains bar geometry derived from that value.
+    disputed = {entry[0] for entry, _ in disagreements(entries)}
+    parts, errors, unchecked = defaultdict(dict), {}, {}
+    for obj in objects.values():
+        link = obj.get('binding', {})
+        if 'part' in link:
+            parts[obj['parent']][link['part']] = obj
+        elif not link and obj['id'].startswith(('p-bar-0-', 'p-r1c0-')):
+            unchecked[obj['parent']] = 'Generated data group lacks binding information.'
+    for parent in parts:
+        if not objects.get(parent, {}).get('binding'):
+            errors[parent] = 'Missing group binding'
+    for ident, group in objects.items():
+        link = group.get('binding', {})
+        role = link.get('role')
+        if role not in ('chart', 'table') or 'part' in link:
+            continue
+        members = parts[ident]
+        missing = _expected(role, link['count']) - members.keys()
+        if missing:
+            errors[ident] = f'Missing bound components: {sorted(missing)}'
+        elif any(m['binding']['dataset'] != link['dataset'] for m in members.values()):
+            errors[ident] = 'Inconsistent component binding'
+        elif role == 'chart' and link['dataset'] not in disputed:
+            try:
+                for change in _layout(group, members, {}):
+                    obj = objects[change['id']]
+                    if obj['binding']['part'].startswith('bar-') and any(
+                            abs(change[k]-obj['geometry'][k]) > 0.5 for k in ('y', 'h') if k in change):
+                        errors[obj['id']] = 'Bar height or baseline differs from the chart values'
+            except (KeyError, ValueError) as exc:
+                errors[ident] = str(exc)
+    return dict(data=entries, data_errors=errors, data_unchecked=unchecked)

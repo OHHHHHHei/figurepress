@@ -53,9 +53,13 @@ def pptx_view(shapes, size):
         if 'sourcePoint' in geo:
             line = _line(obj, frame)
             meta = binding(el)
+            if meta is not None and meta.get('bus'):
+                line['bus'] = meta.get('bus')
             for end, key in [('source', 'from'), ('target', 'to')]:
                 if meta is not None and meta.get(end+'Side') in SIDES:
                     line[key+'Side'] = meta.get(end+'Side')
+                    if meta.get(end+'Offset'):
+                        line[key+'Offset'] = float(meta.get(end+'Offset'))
             items.append(line)
         else:
             box = _box(obj, frame, 'freeform' if kind == 'line' else kind)
@@ -67,7 +71,7 @@ def pptx_view(shapes, size):
 
 def drawio_view(cells, model, *, include_data=False):
     import drawio_read as drawio
-    from drawio_data import linked_entries
+    from drawio_data import audit_data
 
     objects = {k: drawio.describe(k, *v) for k, v in cells.items()}
     frames = {}
@@ -91,12 +95,17 @@ def drawio_view(cells, model, *, include_data=False):
         if obj['class'] != 'edge':
             continue
         line = _line(obj, frame(obj['parent']))
+        if obj.get('bus'):
+            line['bus'] = obj['bus']
         for key, n, prefix in [('from', '1', 'exit'), ('to', '2', 'entry')]:
             target = items.get(line.get(key))
             if not target:
                 continue
             port = tuple(float(obj['style'].get(prefix+axis, 0.5)) for axis in 'XY')
-            if port in SIDES.values():
+            if obj['style'].get('fp'+key+'Side') in SIDES:
+                line[key+'Side'] = obj['style']['fp'+key+'Side']
+                line[key+'Offset'] = float(obj['style']['fp'+key+'Offset'])
+            elif port in SIDES.values():
                 line[key+'Side'] = next(side for side, xy in SIDES.items() if xy == port)
             for axis, dim, factor in zip('xy', 'wh', port):
                 line[axis+n] = target[axis]+factor*target[dim]
@@ -106,19 +115,19 @@ def drawio_view(cells, model, *, include_data=False):
             skipped.append(ident)
     scale = float(model.get('pageScale', 1))
     return dict(width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
-                data=list(linked_entries(objects.values())) if include_data else [],
+                **(audit_data(objects) if include_data else {}),
                 items=list(items.values()), skipped=skipped)
 
 
 def read_slide(path, slide, *, include_data=False):
     import pptx_read as pptx
-    from pptx_data import linked_entries
+    from pptx_data import audit_data
     with pptx.presentation(path) as (deck, paths, size):
         part = pptx.slide_path(paths, slide)
         shapes = pptx.index_shapes(pptx.read_part(deck, part))
         view = pptx_view(shapes, size)
         if include_data:
-            view['data'] = list(linked_entries(deck, part, shapes))
+            view.update(audit_data(deck, part, shapes))
         return view
 
 

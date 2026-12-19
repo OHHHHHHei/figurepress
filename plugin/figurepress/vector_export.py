@@ -8,7 +8,7 @@ from zlib import compressobj
 
 
 from groups import tree
-from scene import SIDES, line_points
+from scene import SIDES, line_points, port_factors
 
 
 def _num(value):
@@ -131,8 +131,11 @@ def _mx_edge(item, cell_id, parent):
     for field, terminal, port, point in (("from", "source", "exit", points[0]), ("to", "target", "entry", points[-1])):
         if item.get(field):
             terminals += f' {terminal}="{_attr("n-" + item[field])}"'
-            x, y = SIDES[item[field + "Side"]]
+            side = item[field+'Side']
+            x, y = item.get(field+'Port', SIDES[side])
             style += f'{port}X={x};{port}Y={y};{port}Perimeter=0;'
+            if field+'Offset' in item:
+                style += f'fp{field}Side={side};fp{field}Offset={item[field+"Offset"]};'
         else:
             geometry += _mx_point(point, terminal + "Point")
     if len(points) > 2:
@@ -158,6 +161,8 @@ def _mx_polygon(item, cell_id, parent):
 
 def _mx_meta(item):
     style = ''
+    if item.get('bus'):
+        style += 'fpBus=' + quote(item['bus'], safe='') + ';'
     if item.get('stack'):
         style += 'fpStack=' + quote(item['stack'], safe='') + ';'
     if item.get('binding'):
@@ -189,6 +194,8 @@ def drawio_bytes(scene: dict) -> bytes:
     chunks = [f'<mxfile host="FigurePress"><diagram id="page" name="Figure"><mxGraphModel page="1" pageScale="1" '
               f'pageWidth="{width}" pageHeight="{height}" background="{_attr(scene["background"])}" grid="0">'
               '<root><mxCell id="0"/><mxCell id="1" parent="0"/>']
+    objects = {obj['id']: obj for obj in scene['items']}
+
     def write(item, parent):
         cell_id = _id(item)
         if item['kind'] == 'group':
@@ -203,6 +210,11 @@ def drawio_bytes(scene: dict) -> bytes:
                     member['binding'] = {**link, 'part': part}
                 chunks.append(_mx_item(member, f'p-{part}-{item["id"]}', cell_id))
         else:
+            if item['kind'] == 'line':
+                item = item.copy()
+                for end in ('from', 'to'):
+                    if end+'Offset' in item:
+                        item[end+'Port'] = port_factors(objects[item[end]], item[end+'Side'], item[end+'Offset'])
             chunks.append(_mx_item(item, cell_id, parent))
 
     for item in tree(scene['items']):
@@ -299,12 +311,16 @@ def svg_bytes(scene: dict) -> bytes:
     for item in scene["items"]:
         # Keep only the semantics that plain SVG cannot express. Geometry stays editable in the SVG.
         meta = f'data-figurepress-kind="{item["kind"]}"'
+        if item.get('bus'):
+            meta += f' data-bus="{_attr(item["bus"])}"'
         if item.get('stack'):
             meta += f' data-stack="{_attr(item["stack"])}"'
         if item['kind'] == 'text':
             meta += f' data-size="{_num(item["w"])} {_num(item["h"])}"'
         for end in ('from', 'to'):
             if end in item and item[end] not in flattened:
+                if end+'Offset' in item:
+                    meta += f' data-{end}-offset="{item[end+"Offset"]}"'
                 meta += f' data-{end}="{_attr(item[end])}" data-{end}-side="{item[end + "Side"]}"'
         chunks.append(f'<g id="{_attr(_id(item))}" {meta}>{_svg_item(item)}</g>')
     chunks.append('</svg>')

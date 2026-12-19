@@ -119,13 +119,43 @@ def _perpendicular(line):
     return (line['fromSide'] in ('top', 'bottom')) != (line['toSide'] in ('top', 'bottom'))
 
 
-def route(line, boxes, width, height):
+def _boundary(point, side, box):
+    # A port on a diamond or ellipse can sit inside its rectangular obstacle.
+    x, y = point
+    if side in ('left', 'right'):
+        return (box['x'] + (box['w'] if side == 'right' else 0), y)
+    return (x, box['y'] + (box['h'] if side == 'bottom' else 0))
+
+
+def _parallel(start, goal, vertical):
+    x, y = start
+    u, v = goal
+    if vertical:
+        x, y, u, v = y, x, v, u
+    for shift in (12, -12, 24, -24, 36, -36):
+        mid = (x+u)/2 + shift
+        if min(x, u) < mid < max(x, u):
+            yield [(y, mid), (v, mid)] if vertical else [(mid, y), (mid, v)]
+    # Opposite connections may share both end runs. Use a separate middle channel.
+    if abs(x-u) > 24 and abs(y-v) > 12:
+        step = 12 if x < u else -12
+        mid = (y+v)/2
+        points = [(x+step, y), (x+step, mid), (u-step, mid), (u-step, v)]
+        yield [(b, a) for a, b in points] if vertical else points
+
+
+def route(line, boxes, width, height, lanes=None):
     start, goal = (line['x1'], line['y1']), (line['x2'], line['y2'])
+    actual_start, actual_goal = start, goal
     blocks = []
     for box in boxes:
         x, y, w, h = (box[k] for k in 'xywh')
         if box['id'] in (line.get('from'), line.get('to')):
             pad = 0
+            if box['id'] == line.get('from') and 'fromOffset' in line:
+                start = _boundary(start, line['fromSide'], box)
+            if box['id'] == line.get('to') and 'toOffset' in line:
+                goal = _boundary(goal, line['toSide'], box)
         else:
             if any(x < px < x+w and y < py < y+h for px, py in (start, goal)):
                 continue  # A panel enclosing an endpoint is not an obstacle.
@@ -141,14 +171,26 @@ def route(line, boxes, width, height):
     elbows = [[(u, y)], [(x, v)]]
     if line.get('fromSide') in ('top', 'bottom'):
         elbows.reverse()
-    # A single bend meets ports on perpendicular sides without tracing a box border.
-    for turns in (elbows + middle if _perpendicular(line) else middle + elbows):
-        path = _simplify([start, *turns, goal])
-        if all(not crosses(a, b, rect) for a, b in zip(path, path[1:]) for rect in blocks):
+    # Try parallel lanes before changing the orientation of the port approach.
+    vertical = line.get('fromSide') in ('top', 'bottom')
+    alternatives = list(_parallel(start, goal, vertical))
+    preferred = elbows + middle if _perpendicular(line) else middle + elbows
+    path, best = None, inf
+    for turns in preferred[:1] + alternatives + preferred[1:]:
+        candidate = _simplify([start, *turns, goal])
+        if any(crosses(a, b, rect) for a, b in zip(candidate, candidate[1:]) for rect in blocks):
+            continue
+        cost = lanes.cost(line, candidate) if lanes else 0
+        if cost < best:
+            best, path = cost, candidate
+        if cost == 0:
             break
-    else:
+    if path is None:
         path = _simplify(_detour(start, goal, blocks, width, height))
     if not path:
         raise ValueError(f"{line['id']}: no orthogonal route; increase gaps or supply via")
+    path = _simplify([actual_start, *path, actual_goal])
+    if lanes is not None:
+        lanes.reserve(line, path)
     if len(path) > 2:
         line['via'] = [list(p) for p in path[1:-1]]

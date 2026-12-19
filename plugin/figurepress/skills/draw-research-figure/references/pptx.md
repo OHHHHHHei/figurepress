@@ -50,3 +50,18 @@ python3 plugin/figurepress/cli.py edit-pptx examples/rainfall.pptx --slide 1 --c
 插件按当前幻灯片和数据集名称同步表格、标签、图表缓存及嵌入的 Excel 工作表。图表需保留 FigurePress 生成的单系列和工作表布局。同一批修改对同一数据项给出不同值时，整批取消。用 `validate_figure` 的 `dataset_mismatch` 检查外部编辑后的差异。
 
 带 `route:"orthogonal"` 的自动路径在端点或附近障碍物移动后会重新绕行。通过插件移动节点时，手动折线和曲线保留原有的端点跟随方式。
+
+## 检查和恢复链接
+
+`inspect_pptx` 的图表对象可返回 `data.labels`、`data.values` 和 `data.workbook`。当前支持单系列柱状图和原始 Data 表 A、B 两列从第 2 行起的普通数据。数值以原文返回。多系列、外部工作簿、公式单元格和其他范围需要单独核对。
+
+外部另存导致绑定丢失时，先读出各对象并确认来源。下面的改动将有三条数据的表和图重新关联，同时指定第一项的正确值。图表只剩完整缓存时会据此重新创建内嵌工作簿。已经不在缓存里的内容无法恢复。
+
+```json
+[
+  {"id":"12","bind":{"dataset":"weekly","role":"table","count":3}},
+  {"id":"13","bind":{"dataset":"weekly","role":"chart","count":3},"data":[{"index":1,"value":8.8}]}
+]
+```
+
+`count` 不含表头。单个文本对象用 `role:"value"` 或 `role:"label"` 并传 `index`。完成后用 `validate_figure` 核对 `data_status`。

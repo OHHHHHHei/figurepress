@@ -80,6 +80,11 @@ def render_figure(scene, output, formats=None, base_dir=None):
         files[fmt] = str(dest)
     result = {'files': files, 'objects': len(scene['items']), 'kinds': dict(Counter(i['kind'] for i in scene['items'])),
               'outside_canvas': outside}
+    if 'pdf' in formats:
+        from text_checks import missing_glyphs
+        missing = [dict(id=i, family=f, characters=c) for i, f, c in missing_glyphs(scene['items'])]
+        if missing:
+            result['missing_glyphs'] = missing
     if 'png' in formats:
         result['png_renderer'] = 'resvg (scene preview)'
     return result

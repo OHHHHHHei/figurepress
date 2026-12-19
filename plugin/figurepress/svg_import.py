@@ -15,7 +15,7 @@ NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
 PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', SPACE}
 GEOMETRY = {
     'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'},
-    'g': {'transform', 'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side'},
+    'g': {'transform', 'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side', 'data-bus', 'data-from-offset', 'data-to-offset'},
     'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background'}, 'circle': {'cx', 'cy', 'r'},
     'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y', 'data-figurepress-runs'},
     'line': {'x1', 'y1', 'x2', 'y2', 'marker-end', 'stroke-dasharray'},
@@ -281,10 +281,14 @@ def _restore_group(el, parts, scale):
         if len(points) > 2:
             item['via'] = points[1:-1]
     if item['kind'] == 'line':
+        if el.get('data-bus'):
+            item['bus'] = el.get('data-bus')
         for end, n in (('from', '1'), ('to', '2')):
             if el.get('data-' + end):
                 item[end] = el.get('data-' + end)
                 item[end+'Side'] = el.get('data-' + end + '-side')
+                if el.get('data-'+end+'-offset'):
+                    item[end+'Offset'] = float(el.get('data-'+end+'-offset'))
                 del item['x'+n], item['y'+n]
     return item
 

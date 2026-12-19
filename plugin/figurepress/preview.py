@@ -103,15 +103,42 @@ def _svg(source, png, width, tmp):
     return name
 
 
-def render_preview(source, output, width=1600, *, slide=1, page=None, region=None, ids=None, padding=None) -> dict:
+def _fast_preview(source, view, png, width, crop):
+    from png_export import png_from_svg
+    from vector_export import svg_bytes
+    if source.suffix.lower() == '.json':
+        svg = svg_bytes(view)
+    else:
+        svg = source.read_bytes()
+    png.write_bytes(png_from_svg(svg, width, crop=crop))
+    return 'resvg (in-process)'
+
+
+def render_preview(source, output, width=1600, *, slide=1, page=None, region=None, ids=None, padding=None,
+                   mode='auto') -> dict:
     """Render a native page at the requested width, optionally cropping in page coordinates."""
     if type(width) is not int or width < 1:
         raise ValueError("preview width must be a positive integer in pixels")
     source = Path(source).expanduser().resolve(strict=True)
     target = Path(output).expanduser().resolve()
     kind = source.suffix.lower()
-    if kind not in ('.pptx', '.drawio', '.svg') or target.suffix.lower() != ".png":
-        raise ValueError("render a .pptx, .drawio, or .svg source to a .png destination")
+    if kind not in ('.pptx', '.drawio', '.svg', '.json') or target.suffix.lower() != '.png':
+        raise ValueError('preview a scene JSON, .pptx, .drawio or .svg as a PNG')
+    if mode not in ('auto', 'fast', 'native'):
+        raise ValueError('choose auto, fast or native preview')
+    fast = kind in ('.json', '.svg')
+    if mode == 'fast' and not fast:
+        raise ValueError('fast preview requires a scene JSON or SVG. Use native to inspect saved edits.')
+    if mode == 'native' and fast:
+        raise ValueError('native preview requires a PPTX or draw.io file')
+    view = None
+    if kind == '.json':
+        from scene import normalize
+        if slide != 1 or page is not None:
+            raise ValueError('a scene has only one page')
+        view = normalize(json.loads(source.read_text(encoding='utf-8')), source.parent)
+        if any(item.get('src') == target for item in view['items']):
+            raise ValueError('preview would overwrite a source image')
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".figurepress-", dir=target.parent) as folder:
         tmp = Path(folder)
@@ -120,15 +147,22 @@ def render_preview(source, output, width=1600, *, slide=1, page=None, region=Non
         if slide != 1 or page is not None or ids is not None or region is not None:
             from document_view import document_view, crop_area
             from math import floor, ceil
-            view = document_view(source, slide=slide, page=page)
+            view = view or document_view(source, slide=slide, page=page)
             index = view.get('page_index', slide-1)
             area = crop_area(view, region, ids, padding)
             if area:
                 scale = width / view['width']
                 crop = tuple(fn(v*scale) for fn, v in zip((floor, floor, ceil, ceil), area))
+        if fast:
+            try:
+                renderer = _fast_preview(source, view, png, width, crop)
+            except RuntimeError:
+                if mode != 'auto' or kind != '.svg':
+                    raise
+                fast = False
         if kind == '.pptx':
             renderer = _slide(source, png, width, tmp, index, crop)
-        else:
+        elif not fast:
             renderer = _diagram(source, png, width, tmp, index) if kind == '.drawio' else _svg(source, png, width, tmp)
             if crop:
                 try:
@@ -144,7 +178,10 @@ def render_preview(source, output, width=1600, *, slide=1, page=None, region=Non
             raise RuntimeError(f"{renderer} returned an unreadable PNG")
         pixel_width, pixel_height = struct.unpack(">II", header[16:24])
         png.replace(target)
-    return {"output": str(target), "renderer": renderer, "width": pixel_width, "height": pixel_height}
+    actual_mode = 'fast' if fast else 'native'
+    if kind == '.svg' and not fast:
+        actual_mode = 'external'
+    return dict(output=str(target), renderer=renderer, width=pixel_width, height=pixel_height, mode=actual_mode)
 
 
 def export_document_pdf(source, output) -> dict:
@@ -172,6 +209,7 @@ if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("source")
     parser.add_argument("--output", required=True)
+    parser.add_argument("--mode", choices=("auto", "fast", "native"), default="auto")
     parser.add_argument("--width", type=int, default=1600)
     parser.add_argument("--slide", type=int, default=1)
     parser.add_argument("--page")

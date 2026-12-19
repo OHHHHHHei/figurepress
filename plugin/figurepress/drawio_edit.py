@@ -2,6 +2,7 @@
 
 import base64
 from html import escape
+import json
 import math
 from pathlib import Path
 import re
@@ -11,7 +12,7 @@ from xml.etree import ElementTree as ET
 import zlib
 
 from document_view import drawio_view
-from drawio_data import linked_edits
+from drawio_data import bind_parts, linked_edits
 import drawio_read as drawio
 from drawio_read import inspect_diagram as inspect_diagram
 from reroute import changed_paths
@@ -114,10 +115,13 @@ def _edit(change, cells):
     ident = change['id']
     if ident not in cells:
         raise ValueError(f'cell {ident!r} not found on this page')
-    unknown = change.keys() - drawio.GEOMETRY.keys() - _ROUTE - {'id', 'label', 'runs', 'style', 'source', 'target', 'data'}
+    unknown = change.keys() - drawio.GEOMETRY.keys() - _ROUTE - {'id', 'label', 'runs', 'style', 'source', 'target', 'data', 'bind'}
     if unknown or len(change) == 1:
         raise ValueError(f'{ident}: supply a supported label, runs, geometry, style, terminal or route change')
     outer, cell = cells[ident]
+    if 'bind' in change:
+        for key, link in bind_parts(ident, cells, change['bind']):
+            _set_style(cells[key][1], {'fpLink': quote(json.dumps(link, separators=(',', ':')), safe='')})
     if 'style' in change:
         _set_style(cell, change['style'])
     if 'runs' in change:

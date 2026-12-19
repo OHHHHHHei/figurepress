@@ -122,3 +122,21 @@ def disagreements(entries):
         except ValueError:
             pass
         yield entry, copies
+
+
+def parse_binding(spec):
+    """Validate an explicit recovery request for a single native object."""
+    _fields(spec, {'dataset', 'role', 'index', 'count'}, 'bind')
+    name = _text(spec.get('dataset'), 'dataset')
+    role, count = spec.get('role'), spec.get('count')
+    if not name.strip() or role not in ('table', 'chart', 'value', 'label'):
+        raise ValueError('bind needs a dataset and role table, chart, value or label')
+    if type(count) is not int or count < 1:
+        raise ValueError('bind requires the dataset row count, excluding headers')
+    if role in ('value', 'label'):
+        index = spec.get('index')
+        if type(index) is not int or not 1 <= index <= count:
+            raise ValueError('bind needs a 1-based index within the dataset')
+    elif 'index' in spec:
+        raise ValueError('index is for individual data labels only')
+    return spec.copy()

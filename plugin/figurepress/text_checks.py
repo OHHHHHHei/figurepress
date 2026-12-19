@@ -86,3 +86,25 @@ def check_text(obj, fonts, visible, report):
         if w > part['w']+1 or h > part['h']+1:
             report('text_overflow', [obj], 'Increase the text area or reduce font size.', **location,
                    suggested=dict(w=max(part['w'], math.ceil(w)), h=max(part['h'], math.ceil(h))))
+
+
+def missing_glyphs(items):
+    """Yield only characters that no available PDF font can represent."""
+    from pdf_fonts import resolve
+    for item in items:
+        if item['kind'] in ('line', 'polyline', 'image'):
+            continue
+        labels = list(item.get('labels', []))
+        labels.extend(cell for row in item.get('rows', []) for cell in row)
+        if item.get('text'):
+            labels.append(item['text'])
+        parts = item.get('cells') or [dict(item, text=''.join(labels))]
+        for part in parts:
+            family = part.get('fontFamily') or 'Arial'
+            missing = set()
+            for run in part.get('runs') or [part]:
+                for char in set(run.get('text', '')):
+                    if ord(char) > 127 and not resolve(char, family, run.get('italic', False), part.get('bold', False)):
+                        missing.add(char)
+            if missing:
+                yield item['id'], family, ''.join(sorted(missing))

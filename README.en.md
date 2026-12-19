@@ -10,6 +10,8 @@ Use one dataset for a table, a column chart, and text labels. Editing a linked v
 
 Search existing PPTX or draw.io files by text, edit multiple pages in one batch, and preview a selected area. When you move a node with FigurePress, the plugin adjusts attached straight lines and curved or bent paths that carry FigurePress connection metadata. Moving an obstacle reroutes affected automatic paths. If you drag nodes directly in PowerPoint, adjust freeform paths manually.
 
+Keep the JSON scene to edit labels, positions and shared data by ID and regenerate several formats together. Automatic routes spread connections across each node and avoid occupied segments where possible. Scene PDFs use locally available fallback fonts for multilingual text and math symbols.
+
 Creation and editing run without desktop applications. Native previews and print-layout PDF exports use draw.io Desktop for diagrams and LibreOffice for slides.
 
 [Research components](examples/components.json) · [Rainfall example](examples/rainfall.drawio) · [Vector PDF](output/pdf/rainfall.pdf)
@@ -20,6 +22,12 @@ Run from the repository root with Python 3.9 or later.
 
 ```sh
 python3 plugin/figurepress/cli.py examples/rainfall.json --output out/rainfall --formats drawio pptx svg
+```
+
+Save `[{"id":"station","dx":20}]` as `changes.json` to move the first node 20 pixels right. The command saves the updated JSON alongside the rendered files. Use the native editing tools to preserve changes made directly in PowerPoint or draw.io.
+
+```sh
+python3 plugin/figurepress/cli.py edit-scene examples/rainfall.json --changes changes.json --output out/revised --formats drawio pptx svg
 ```
 
 You can also pass a supported SVG as input. Install the appropriate optional renderer with Python 3.10 or later to add fast PNG or vector PDF output. PDF export also requires the Cairo system library.
@@ -42,7 +50,7 @@ With all three client CLIs installed, run the following command to install or up
 python3 scripts/package_plugins.py --install
 ```
 
-Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions, the drawing skill, and the tools available from freshly started MCP servers.
+Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions, the drawing skill, and the tools available from freshly started MCP servers. Call `figurepress_status` in a client to check its current connection. Previews use in-process rendering for JSON scenes and SVGs, and native document rendering for PPTX and draw.io.
 
 [Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
 

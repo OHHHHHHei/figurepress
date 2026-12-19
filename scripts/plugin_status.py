@@ -32,14 +32,20 @@ def _claude():
 def _probe(folder, command):
     requests = [dict(jsonrpc='2.0', id=i, method=method, params={})
                 for i, method in enumerate(('initialize', 'tools/list'), 1)]
+    requests.append(dict(jsonrpc='2.0', id=3, method='tools/call',
+                         params=dict(name='figurepress_status', arguments={})))
     proc = subprocess.run(command, cwd=folder, input=''.join(json.dumps(r)+'\n' for r in requests),
                           text=True, capture_output=True, timeout=5, check=True)
-    info, catalog = [json.loads(line)['result'] for line in proc.stdout.splitlines()]
-    return info['serverInfo']['version'], {tool['name']: tool['inputSchema'] for tool in catalog['tools']}
+    info, catalog, health = [json.loads(line) for line in proc.stdout.splitlines()]
+    tools = {tool['name']: tool['inputSchema'] for tool in catalog['result']['tools']}
+    status = None
+    if 'result' in health and not health['result'].get('isError'):
+        status = json.loads(health['result']['content'][0]['text'])
+    return info['result']['serverInfo']['version'], tools, status
 
 
 def diagnose(source):
-    expected, schemas = _probe(source, [sys.executable, 'server.py'])
+    expected, schemas, _ = _probe(source, [sys.executable, 'server.py'])
     print(f'Source {expected} · {len(schemas)} MCP tools')
     clients = [('Codex cache', _codex, '.mcp.json'),
                ('Claude Code', _claude, '.mcp.json'),
@@ -51,8 +57,10 @@ def diagnose(source):
             config = _load(folder/manifest)['mcpServers']['figurepress']
             args = [arg.replace('${PLUGIN_ROOT}', str(folder)).replace('${CLAUDE_PLUGIN_ROOT}', str(folder))
                     for arg in config['args']]
-            version, tools = _probe(folder, [config['command'], *args])
+            version, tools, status = _probe(folder, [config['command'], *args])
             issues = []
+            if not status:
+                issues.append('runtime diagnostics unavailable')
             if version != expected:
                 issues.append(f'expected {expected}')
             if not (folder/'skills/draw-research-figure/SKILL.md').is_file():
@@ -62,9 +70,13 @@ def diagnose(source):
                 issues.append('missing or out-of-date tools ' + ', '.join(changed))
             state = ', '.join(issues) if issues else 'OK'
             print(f'{name} · {version} · {len(tools)} MCP tools · {state} · {folder}')
+            if status:
+                print('  Fresh process · ' + ', '.join(k for k, v in status['capabilities'].items() if v))
+                for hint in status['missing'].values():
+                    print(f'  {hint}')
             problems += bool(issues)
         except (OSError, ValueError, KeyError, subprocess.SubprocessError) as exc:
             print(f'{name} · unavailable · {exc}')
             problems += 1
-    print('Fresh local servers only. Restart the client if its current session still shows older tools.')
+    print('Active session unknown. Call figurepress_status in the client. Reconnect or restart for stale tools or Transport closed.')
     return int(bool(problems))

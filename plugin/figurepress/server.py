@@ -25,7 +25,10 @@ RUN = schema({'text': {'type': 'string'}, 'italic': {'type': 'boolean'}, 'script
 LABEL = {'label': {'type': 'string'}, 'runs': {'type': 'array', 'items': RUN, 'minItems': 1}}
 DATA = schema({'index': {'type': 'integer', 'minimum': 1}, 'label': {'type': 'string'},
                'value': {'type': 'number', 'minimum': 0}}, ['index'])
-SHAPE = {'data': {'type': 'array', 'items': DATA, 'minItems': 1,
+BIND = schema({'dataset': {'type': 'string'}, 'role': {'enum': ['chart', 'table', 'value', 'label']},
+               'count': {'type': 'integer', 'minimum': 1}, 'index': {'type': 'integer', 'minimum': 1}},
+              ['dataset', 'role', 'count'])
+SHAPE = {'bind': BIND, 'data': {'type': 'array', 'items': DATA, 'minItems': 1,
                   'description': 'Update a linked dataset by 1-based row index on this page.'},
          'id': {'type': 'string'}, **LABEL, **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')}}
 CHANGE = schema({**SHAPE, 'page': PAGE,
@@ -39,18 +42,28 @@ PPTX_CHANGE = schema({**SHAPE, 'slide': SLIDE, 'cells': {'type': 'array', 'items
                       'style': {'type': 'object', 'description': 'fill, stroke, strokeWidth, dashed, arrow, textColor, fontFamily, fontSize, bold, italic, align. Colors #RRGGBB. Sizes in px.'},
                       'source': {'type': ['string', 'null']}, 'target': {'type': ['string', 'null']}}, ['id'])
 TOOLS = [
+    {'name': 'figurepress_status', 'description': 'Check this live MCP process, version, tools, renderers and missing dependencies. Optionally compare with the client tool names or expected version.',
+     'inputSchema': schema({'client_tools': {'type': 'array', 'items': {'type': 'string'}}, 'expected_version': {'type': 'string'}}, [])},
     {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
      'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px and named datasets shared by tables, charts and labels.'},
                             'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
+    {'name': 'edit_scene', 'description': 'Patch a source scene JSON by ID and write updated JSON plus selected outputs. Use dx/dy for relative moves, text or style fields, and data for linked values.',
+     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS,
+                            'changes': {'type': 'array', 'minItems': 1, 'items': {
+                                'type': 'object', 'properties': {
+                                    'id': {'type': 'string'}, 'data': SHAPE['data'], 'text': {'type': 'string'},
+                                    'runs': LABEL['runs'], 'fill': {'type': 'string'}, 'stroke': {'type': 'string'},
+                                    **{key: {'type': 'number'} for key in ('x', 'y', 'dx', 'dy', 'w', 'h', 'fontSize')}},
+                                'required': ['id'], 'additionalProperties': True}}}, ['source', 'output', 'changes'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'output'])},
     {'name': 'inspect_drawio', 'description': 'Read an existing native draw.io document and list pages, cells, labels, geometry, and edge terminals.',
      'inputSchema': schema({'source': PATH, 'page': PAGE, **SELECT}, ['source'])},
-    {'name': 'edit_drawio', 'description': 'Batch changes to existing draw.io cells by page and ID and save the .drawio document.',
+    {'name': 'edit_drawio', 'description': 'Edit draw.io cells by page and ID. Use bind for explicit dataset recovery on original groups or text.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'page': PAGE, 'changes': {'type': 'array', 'items': CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
     {'name': 'inspect_pptx', 'description': 'Read a PPTX slide, optionally by shape IDs. Returns slide count, names, text, styles, geometry in px, groups and connector IDs.',
      'inputSchema': schema({'source': PATH, 'slide': SLIDE, **SELECT}, ['source'])},
-    {'name': 'edit_pptx', 'description': 'Batch-edit shapes, text, runs, table cells and straight connectors by ID across slides. Save to a .pptx path.',
+    {'name': 'edit_pptx', 'description': 'Edit shapes and data by ID across slides. Use bind for explicit dataset recovery on tables, charts or text. Save to a .pptx path.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'slide': SLIDE,
                             'infer_routes': {'type': 'boolean', 'description': 'Bind matching legacy freeform endpoints on edited slides.'},
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
@@ -59,8 +72,9 @@ TOOLS = [
                             'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
-    {'name': 'render_preview', 'description': 'Preview a slide or page with optional ids or region [x,y,w,h] in page pixels. Width applies before cropping.',
-     'inputSchema': schema({'source': PATH, 'output': PATH, 'width': {'type': 'integer', 'minimum': 1},
+    {'name': 'render_preview', 'description': 'Fast JSON/SVG previews use in-process resvg. Native PPTX/draw.io previews reflect saved edits. Width applies before ids or region cropping.',
+     'inputSchema': schema({'source': PATH, 'output': PATH, 'mode': {'enum': ['auto', 'fast', 'native']},
+                            'width': {'type': 'integer', 'minimum': 1},
                             'slide': SLIDE, 'page': PAGE, 'ids': IDS, 'padding': {'type': 'number', 'minimum': 0},
                             'region': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4}},
                            ['source', 'output'])},
@@ -74,6 +88,9 @@ def absolute(value, name):
 
 
 def call_tool(name, args):
+    if name == 'figurepress_status':
+        from runtime_status import status
+        return status(RUNNING_VERSION, plugin_version(), TOOLS, **args)
     if name == 'validate_figure':
         from quality import validate_figure
         for key in ('source', 'scene_path'):
@@ -96,6 +113,9 @@ def call_tool(name, args):
             return render_file(absolute(args['scene_path'], 'scene_path'), output, args.get('formats'))
         return render_figure(args['scene'], output, args.get('formats'), Path(output).parent)
     source = absolute(args.get('source'), 'source')
+    if name == 'edit_scene':
+        from scene_edit import edit_scene
+        return edit_scene(source, output, args.get('changes'), args.get('formats'))
     if name == 'render_svg_reference':
         return render_file(source, output, args.get('formats'), svg=True)
     if name == 'edit_pptx':
@@ -124,6 +144,9 @@ def plugin_version():
     return 'dev'
 
 
+RUNNING_VERSION = plugin_version()
+
+
 def handle(request):
     if not isinstance(request, dict) or request.get('jsonrpc') != '2.0':
         return rpc_error(None, -32600, 'expected a JSON-RPC 2.0 request')
@@ -136,7 +159,7 @@ def handle(request):
         versions = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
         version = params.get('protocolVersion')
         result = {'protocolVersion': version if version in versions else versions[-1], 'capabilities': {'tools': {}},
-                  'serverInfo': {'name': 'figurepress', 'version': plugin_version()}}
+                  'serverInfo': {'name': 'figurepress', 'version': RUNNING_VERSION}}
     elif method == 'ping':
         result = {}
     elif method == 'tools/list':

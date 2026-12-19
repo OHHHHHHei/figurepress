@@ -353,7 +353,7 @@ def pptx_bytes(scene: dict) -> bytes:
         if kind in ('rect', 'roundRect', 'ellipse', 'diamond', 'text'):
             preset = 'rect' if kind == 'text' else kind
             shape = _shape(ident, item, _preset(preset), _box(item), item['fill'])
-        elif kind == 'line' and not {'control', 'via', 'route'} & item.keys():
+        elif kind == 'line' and not {'control', 'via', 'route', 'bus', 'fromOffset', 'toOffset'} & item.keys():
             shape = _connector(ident, item, identifiers)
         elif kind in ('line', 'polyline'):
             shape = _freeform(ident, item, identifiers)

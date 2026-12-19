@@ -1,0 +1,101 @@
+"""Apply small edits to source JSON, preserving layout constructs and asset paths."""
+
+import json
+import os
+from pathlib import Path
+from tempfile import TemporaryDirectory
+
+from data_bindings import datasets, updates_for
+from fields import _list, _number, _text
+from layout import expand
+from render import render_figure
+
+
+def _patch(item, fields, original):
+    for axis in 'xy':
+        delta = 'd'+axis
+        if delta in fields and original['kind'] != 'repeat':
+            if axis in fields:
+                raise ValueError(f'choose {axis} or {delta}')
+            position = item.get(axis, original.get(axis, 0))
+            fields[axis] = _number(position, axis) + _number(fields.pop(delta), delta)
+    if 'text' in fields and 'runs' not in fields and ('runs' in original or 'runs' in item):
+        fields['runs'] = None
+    if 'runs' in fields and 'text' not in fields and ('text' in original or 'text' in item):
+        fields['text'] = None
+    for name, value in fields.items():
+        if value is None and item is original:
+            item.pop(name, None)
+        else:
+            item[name] = value
+
+
+def _apply(scene, changes):
+    if not isinstance(scene, dict):
+        raise ValueError('source must be a JSON scene object')
+    items = _list(scene.get('items'), 'items')
+    if any(not isinstance(i, dict) or not isinstance(i.get('id'), str) for i in items):
+        raise ValueError('each scene object requires an id')
+    roots = {obj['id']: obj for obj in items}
+    expanded = {obj['id']: obj for raw in items for _, obj in expand(raw)}
+    sources = datasets(scene.get('datasets', {}))
+    updated, writes, links = {}, [], {}
+    for change in _list(changes, 'changes'):
+        if not isinstance(change, dict):
+            raise ValueError('each change must be an object')
+        fields = change.copy()
+        ident = _text(fields.pop('id', None), 'id')
+        if not fields or 'kind' in fields:
+            raise ValueError('supply editable fields and keep the original kind')
+        original = roots.get(ident, expanded.get(ident))
+        if original is None:
+            raise ValueError(f'unknown scene ID {ident!r}')
+        updated[ident] = None
+        if 'data' in fields:
+            name = original.get('dataset')
+            if name not in sources:
+                raise ValueError('data edits require a linked object')
+            links[ident] = dict(dataset=name, role=original['kind'], count=len(sources[name]))
+            writes.append(dict(id=ident, data=fields.pop('data')))
+        if fields:
+            # Generated objects keep their stable expanded ID without flattening the layout.
+            target = roots.get(ident)
+            if target is None:
+                target = scene.setdefault('overrides', {}).setdefault(ident, {})
+            _patch(target, fields, original)
+    for (name, index, field), text in updates_for(writes, links).items():
+        scene['datasets'][name][field+'s'][index-1] = text if field == 'label' else json.loads(text)
+    return list(updated)
+
+
+def _rebase(item, old, new):
+    if item.get('src') and not Path(item['src']).is_absolute():
+        item['src'] = os.path.relpath(old/item['src'], new)
+    for child in item.get('items', []):
+        _rebase(child, old, new)
+
+
+def edit_scene(source, output, changes, formats=None):
+    """Write a revised JSON scene and render all requested formats from that revision."""
+    source = Path(source).expanduser().resolve()
+    if source.suffix.lower() != '.json':
+        raise ValueError('source must be a FigurePress scene JSON file')
+    stem = Path(output).expanduser().resolve()
+    if stem.suffix.lower() == '.json':
+        stem = stem.with_suffix('')
+    target = Path(str(stem)+'.json')
+    scene = json.loads(source.read_text(encoding='utf-8'))
+    updated = _apply(scene, changes)
+    if source.parent != target.parent:
+        _rebase(scene, source.parent, target.parent)
+        for patch in scene.get('overrides', {}).values():
+            _rebase(patch, source.parent, target.parent)
+    target.parent.mkdir(parents=True, exist_ok=True)
+    with TemporaryDirectory(dir=target.parent, prefix='.figurepress-') as folder:
+        staged = Path(folder)/target.name
+        staged.write_text(json.dumps(scene, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
+        result = render_figure(scene, stem, formats, target.parent)
+        staged.replace(target)
+    result['files']['json'] = str(target)
+    result['updated'] = updated
+    return result

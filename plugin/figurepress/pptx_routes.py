@@ -1,5 +1,6 @@
 """Retain editable freeform geometry while binding routed line ends for FigurePress edits."""
 
+from html import escape
 from math import hypot
 from xml.etree import ElementTree as ET
 
@@ -12,7 +13,11 @@ _URI = 'urn:figurepress:route:1'
 
 def extension(item, identifiers):
     attributes = ['auto="orthogonal"'] if item.get('route') else []
+    if item.get('bus'):
+        attributes.append(f'bus="{escape(item["bus"])}"')
     for key, end in (('from', 'source'), ('to', 'target')):
+        if key+'Offset' in item:
+            attributes.append(f'{end}Offset="{item[key+"Offset"]}"')
         if key in item:
             attributes.append(f'{end}="{identifiers[item[key]][0]}" {end}Side="{item[key+"Side"]}"')
     if not attributes:
@@ -42,7 +47,7 @@ def read_path(el, box):
     curve = ops == ['moveTo', 'quadBezTo']
     if len(ops) == 2 and not curve:
         meta = binding(el)
-        if meta is None or not meta.get('auto'):
+        if meta is None:
             return None
     if not curve and (len(ops) < 2 or ops[0] != 'moveTo' or set(ops[1:]) != {'lnTo'}):
         return None
