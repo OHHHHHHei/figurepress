@@ -49,10 +49,46 @@ def _native_import(argv):
     parser.add_argument('--formats', nargs='+', choices=FORMATS)
     parser.add_argument('--slide', type=int, default=1)
     parser.add_argument('--page')
+    parser.add_argument('--all-pages', action='store_true', help='write one numbered scene for every native page')
     args = parser.parse_args(argv)
     print(json.dumps(write_imported_scene(args.source, args.output, args.formats,
-                                          slide=args.slide, page=args.page),
+                                          slide=args.slide, page=args.page, all_pages=args.all_pages),
                      ensure_ascii=False, indent=2))
+
+
+def _merge_scene(argv):
+    from scene_sync import merge_scene
+    parser = argparse.ArgumentParser(prog='figurepress merge-scene')
+    parser.add_argument('base', type=Path)
+    parser.add_argument('--current', required=True, type=Path)
+    parser.add_argument('--native', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--formats', nargs='+', choices=FORMATS)
+    args = parser.parse_args(argv)
+    print(json.dumps(merge_scene(args.base, args.current, args.native, args.output, args.formats),
+                     ensure_ascii=False, indent=2))
+
+
+def _preview_diff(argv):
+    from visual_diff import visual_diff
+    parser = argparse.ArgumentParser(prog='figurepress preview-diff')
+    parser.add_argument('before', type=Path)
+    parser.add_argument('after', type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--width', type=int, default=1600)
+    parser.add_argument('--slide', type=int, default=1)
+    parser.add_argument('--page')
+    args = parser.parse_args(argv)
+    print(json.dumps(visual_diff(args.before, args.after, args.output, args.width,
+                                  slide=args.slide, page=args.page), ensure_ascii=False, indent=2))
+
+
+def _bootstrap(argv):
+    from bootstrap import bootstrap
+    parser = argparse.ArgumentParser(prog='figurepress bootstrap')
+    parser.add_argument('--install', action='store_true', help='install optional Python render dependencies')
+    args = parser.parse_args(argv)
+    print(json.dumps(bootstrap(args.install), ensure_ascii=False, indent=2))
 
 
 def _native_diff(argv):
@@ -83,6 +119,12 @@ def main():
         return _native_diff(sys.argv[2:])
     if sys.argv[1:2] == ['sync-scene']:
         return _native_sync(sys.argv[2:])
+    if sys.argv[1:2] == ['merge-scene']:
+        return _merge_scene(sys.argv[2:])
+    if sys.argv[1:2] == ['preview-diff']:
+        return _preview_diff(sys.argv[2:])
+    if sys.argv[1:2] == ['bootstrap']:
+        return _bootstrap(sys.argv[2:])
     if sys.argv[1:2] == ['edit-scene']:
         return _edit_scene(sys.argv[2:])
     if sys.argv[1:2] == ['validate']:

@@ -134,9 +134,11 @@ def render_preview(source, output, width=1600, *, slide=1, page=None, region=Non
     view = None
     if kind == '.json':
         from scene import normalize
+        from scene_schema import load_scene
         if slide != 1 or page is not None:
             raise ValueError('a scene has only one page')
-        view = normalize(json.loads(source.read_text(encoding='utf-8')), source.parent)
+        raw, _ = load_scene(source)
+        view = normalize(raw, source.parent)
         if any(item.get('src') == target for item in view['items']):
             raise ValueError('preview would overwrite a source image')
     target.parent.mkdir(parents=True, exist_ok=True)

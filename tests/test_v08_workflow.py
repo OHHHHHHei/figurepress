@@ -1,0 +1,117 @@
+"""Small regression checks for FigurePress 0.8 scene workflows."""
+import json
+from pathlib import Path
+import sys
+from tempfile import TemporaryDirectory
+import unittest
+from xml.etree import ElementTree as ET
+
+ROOT = Path(__file__).resolve().parents[1]
+sys.path.insert(0, str(ROOT / 'plugin' / 'figurepress'))
+from bootstrap import bootstrap
+from render import render_figure
+from scene_schema import CURRENT_SCHEMA_VERSION, migrate_scene
+from scene_sync import merge_scene
+from server import call_tool
+from visual_diff import visual_diff
+
+
+class V08WorkflowTest(unittest.TestCase):
+    def setUp(self):
+        self.tmp = TemporaryDirectory()
+        self.addCleanup(self.tmp.cleanup)
+        self.root = Path(self.tmp.name)
+        self.raw = json.loads((ROOT / 'examples' / 'rainfall.json').read_text())
+
+    def test_schema_migration_is_explicit(self):
+        migrated = migrate_scene(dict(self.raw))
+        self.assertEqual(migrated['schemaVersion'], CURRENT_SCHEMA_VERSION)
+        with self.assertRaises(ValueError):
+            migrate_scene({'schemaVersion': CURRENT_SCHEMA_VERSION + 1, 'items': []})
+
+    def test_three_way_merge_keeps_nonconflicting_edits(self):
+        base = self.root / 'base.json'
+        base.write_text(json.dumps(self.raw, ensure_ascii=False))
+        native_file = render_figure(self.raw, self.root / 'native', ['pptx'])['files']['pptx']
+        edited_native = self.root / 'edited.pptx'
+        call_tool('edit_pptx', {'source': native_file, 'output': str(edited_native),
+                                'changes': [{'id': '4', 'label': 'Native'}]})
+        current = json.loads(json.dumps(self.raw))
+        current['items'][0]['text'] = 'Current'
+        current_file = self.root / 'current.json'
+        current_file.write_text(json.dumps(current, ensure_ascii=False))
+        result = merge_scene(base, current_file, edited_native, self.root / 'merged', ['drawio'])
+        self.assertTrue(result['merged'])
+        saved = json.loads((self.root / 'merged.json').read_text())
+        self.assertEqual(saved['items'][0]['text'], 'Current')
+        self.assertEqual(saved['items'][2]['text'], 'Native')
+
+    def test_three_way_merge_reports_conflict_without_output(self):
+        base = self.root / 'base.json'
+        base.write_text(json.dumps(self.raw, ensure_ascii=False))
+        native_file = render_figure(self.raw, self.root / 'native', ['pptx'])['files']['pptx']
+        edited_native = self.root / 'edited.pptx'
+        call_tool('edit_pptx', {'source': native_file, 'output': str(edited_native),
+                                'changes': [{'id': '4', 'label': 'Native'}]})
+        current = json.loads(json.dumps(self.raw))
+        current['items'][2]['text'] = 'Current'
+        current_file = self.root / 'current.json'
+        current_file.write_text(json.dumps(current, ensure_ascii=False))
+        result = merge_scene(base, current_file, edited_native, self.root / 'conflict', ['drawio'])
+        self.assertFalse(result['merged'])
+        self.assertEqual(result['conflicts'][0]['field'], 'text')
+        self.assertFalse((self.root / 'conflict.json').exists())
+
+    def test_import_all_drawio_pages(self):
+        source = render_figure(self.raw, self.root / 'source', ['drawio'])['files']['drawio']
+        document = ET.parse(source)
+        clone = ET.fromstring(ET.tostring(document.getroot()[0]))
+        clone.set('name', 'Second')
+        document.getroot().append(clone)
+        document.write(source, encoding='utf-8')
+        result = call_tool('import_figure', {'source': source, 'output': str(self.root / 'page'),
+                                             'formats': ['drawio'], 'all_pages': True})
+        self.assertEqual(len(result['pages']), 2)
+        self.assertTrue((self.root / 'page-1.json').is_file())
+        self.assertTrue((self.root / 'page-2.json').is_file())
+
+    def test_partial_import_keeps_supported_objects_and_reports_issue(self):
+        scene = {'width': 100, 'height': 80, 'items': [
+            {'id': 'good', 'kind': 'rect', 'x': 1, 'y': 1, 'w': 20, 'h': 20, 'text': 'A'},
+            {'id': 'rotated', 'kind': 'rect', 'x': 30, 'y': 1, 'w': 20, 'h': 20, 'text': 'B'}]}
+        source = render_figure(scene, self.root / 'partial-source', ['drawio'])['files']['drawio']
+        document = ET.parse(source)
+        cell = next(node for node in document.iter() if node.get('id') == 'n-rotated')
+        cell.set('style', cell.get('style', '') + ';rotation=15')
+        document.write(source, encoding='utf-8')
+        result = call_tool('import_figure', {'source': source, 'output': str(self.root / 'partial'),
+                                             'formats': ['drawio']})
+        self.assertTrue(result['files']['json'])
+        self.assertTrue(result['issues'])
+        imported = json.loads(Path(result['files']['json']).read_text())
+        self.assertEqual([item['id'] for item in imported['items']], ['good'])
+
+    def test_bootstrap_without_install_is_diagnostic_only(self):
+        result = bootstrap(False)
+        self.assertIn('python', result)
+        self.assertIn('capabilities', result)
+        self.assertFalse(result['installed'])
+
+    @unittest.skipUnless(__import__('importlib').util.find_spec('resvg') is not None,
+                         'optional resvg renderer')
+    def test_visual_diff_writes_before_after_preview(self):
+        before = self.root / 'before.json'
+        after = self.root / 'after.json'
+        scene = {'width': 100, 'height': 80,
+                 'items': [{'id': 'box', 'kind': 'rect', 'x': 1, 'y': 1,
+                            'w': 20, 'h': 20, 'text': 'A'}]}
+        before.write_text(json.dumps(scene))
+        scene['items'][0]['x'] = 10
+        after.write_text(json.dumps(scene))
+        result = visual_diff(before, after, self.root / 'diff.png', width=320)
+        self.assertTrue(Path(result['comparison']).is_file())
+        self.assertEqual(result['before']['width'], 320)
+
+
+if __name__ == '__main__':
+    unittest.main()

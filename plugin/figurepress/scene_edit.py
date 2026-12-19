@@ -9,6 +9,7 @@ from data_bindings import datasets, updates_for
 from fields import _list, _number, _text
 from layout import expand
 from render import render_figure
+from scene_schema import load_scene
 
 
 def _patch(item, fields, original):
@@ -94,7 +95,7 @@ def edit_scene(source, output, changes, formats=None):
     stem = Path(output).expanduser().resolve()
     if stem.suffix.lower() == '.json':
         stem = stem.with_suffix('')
-    scene = json.loads(source.read_text(encoding='utf-8'))
+    scene, _ = load_scene(source)
     updated = _apply(scene, changes)
     return write_revision(scene, source.parent, stem, formats, updated)
 

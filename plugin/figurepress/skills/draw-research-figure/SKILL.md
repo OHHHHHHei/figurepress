@@ -15,6 +15,8 @@ description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.
 
 编辑带 `binding` 的对象时，只改一处数据并检查同页引用。对没有绑定的旧图，先核对各处数据的来源。`data_status` 为 `unverifiable` 时说明无法确认一致性。仅在明确知道关联对象、数据行数和数据来源时使用 `bind` 恢复绑定。移动节点或障碍物后，用 `adjusted_connectors` 定位重新布线的对象。
 
+多人或多工具同时修改同一场景时，保留共同的基础 JSON，使用 `merge_scene` 合并当前 JSON 和原生文件的修改。没有冲突才会写出结果，冲突会按对象 ID 和字段返回。导入整套 PPTX 或 draw.io 页面时给 `import_figure` 传 `all_pages:true`，每页会输出一个编号场景。无法读取的单个对象会留在 `issues` 中，同时保留其余可读取对象。
+
 查找对象时优先用 `query`、`fields` 或 `compact:true` 减少返回内容。多页编辑可在每条改动中指定 `slide` 或 `page`，一次保存。按需用 `validate_figure` 检查文字、间距和路径，用 `render_preview` 加 `ids` 或 `region` 核对修改区域。详见[查找与检查](references/review.md)。
 
 `render_figure` 接收内联 `scene` 或本地 `scene_path`。只传其中一项。`formats` 可按交付要求写成 `["drawio"]` 或 `["drawio", "pptx", "svg"]`。检查返回的 `outside_canvas` 是否含意外的越界对象。
@@ -22,5 +24,7 @@ description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.
 交付 PDF 时，将 `pdf` 加入 `formats` 即可从场景或支持的 SVG 直接生成。用户已经修改过 `.drawio` 或 `.pptx` 时，用 `export_document_pdf` 读取保存后的文档，按打印布局输出所有页面；`source` 和 `output` 使用含扩展名的绝对路径。
 
 优先用 `render_preview` 读取 JSON 或 SVG，按 `ids` 或 `region` 快速检查局部。PDF 导出后检查 `missing_glyphs`，若有未覆盖字符，选择包含这些字形的本地字体。插件的 Python 环境提供 `resvg` 时，一次请求 `["drawio","png"]` 即可写出原生文件和同尺寸的场景预览。需要核对交付文件在应用内的实际外观时，用 `render_preview` 从该 `.drawio` 或 `.pptx` 生成 PNG，打开 PNG 对照参考图的标签、连接、换行和边界。按存在的问题改对象并重绘。反馈交付文件的路径，预览注明实际渲染器。
+
+需要快速比较修改前后时使用 `preview_diff`，它会生成带有 Before 和 After 标记的并排 PNG。场景 JSON 会自动迁移到当前 `schemaVersion`，旧文件无需手动改写。用 `figurepress_bootstrap` 或命令行 `bootstrap` 查看可选渲染依赖，只有明确传入 `--install` 才会安装 Python 包。
 
 调用 `figurepress_status` 可以查看当前 MCP 进程、已安装版本和渲染能力。若本地诊断正常但会话返回 `Transport closed` 或工具列表仍旧，重新连接 MCP 或重启对应客户端。

@@ -10,6 +10,7 @@ from layout import expand
 from lanes import Lanes, allocate_ports
 from data_bindings import datasets, materialize
 from routing import route
+from scene_schema import CURRENT_SCHEMA_VERSION
 
 
 BOXES = {'rect', 'roundRect', 'ellipse', 'diamond', 'text', 'table', 'chart', 'image'}
@@ -258,7 +259,10 @@ def _endpoints(line, objects):
 
 
 def normalize(scene, base_dir=None):
-    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets', 'overrides'}, 'scene')
+    _fields(scene, {'schemaVersion', 'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets', 'overrides'}, 'scene')
+    version = scene.get('schemaVersion', CURRENT_SCHEMA_VERSION)
+    if type(version) is not int or version < 1 or version > CURRENT_SCHEMA_VERSION:
+        raise ValueError(f'schemaVersion must be between 1 and {CURRENT_SCHEMA_VERSION}')
     width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
     background = _color(scene.get('background', '#FFFFFF'), 'background', False)
     defaults = scene.get('defaults', {})

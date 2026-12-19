@@ -1,4 +1,4 @@
-"""Compare and merge FigurePress scenes with supported native documents."""
+"""Compare, merge and convert FigurePress scenes and native documents."""
 
 from pathlib import Path
 import json
@@ -6,6 +6,7 @@ import math
 
 from native_scene import read_native
 from scene import normalize
+from scene_schema import load_scene, migrate_scene
 
 
 EDITABLE = set('xywh text runs fill stroke strokeWidth textColor fontSize fontFamily bold italic align '
@@ -40,6 +41,7 @@ def _same(a, b):
 
 
 def _changes(before, after):
+    """Return supported field changes and structural issues between normalized scenes."""
     left = {item['id']: item for item in before['items']}
     right = {item['id']: item for item in after['items']}
     result, issues = [], []
@@ -100,31 +102,111 @@ def _dataset_changes(before, after):
             if len(row) > 1:
                 rows.append(row)
         if rows:
-            owner = next((item['id'] for item in before['items'] if item.get('dataset') == name or item.get('binding', {}).get('dataset') == name), None)
+            owner = next((item['id'] for item in before['items']
+                          if item.get('dataset') == name or item.get('binding', {}).get('dataset') == name), None)
             if owner:
                 changes.append(dict(id=owner, data=rows))
     return changes
 
 
+def _scene_changes(before, after):
+    """Compare two normalized scenes, including their linked datasets."""
+    changes, issues = _changes(before, after)
+    return _dataset_changes(before, after) + changes, issues
+
+
+def _load_native_scene(base_raw, native):
+    imported, issues = read_native(native, datasets=base_raw.get('datasets', {}))
+    if imported is None:
+        return None, None, issues
+    return normalize(imported), imported, issues
+
+
 def inspect_changes(source, native):
     """Return stable-ID edits between a JSON scene and a native page."""
     source_path = Path(source).expanduser().resolve()
-    raw = json.loads(source_path.read_text(encoding='utf-8'))
-    before = normalize(raw, source_path.parent)
-    imported, issues = read_native(native, datasets=raw.get('datasets', {}))
-    if imported is None:
+    raw, _ = load_scene(source_path)
+    before = dict(normalize(raw, source_path.parent), datasets=raw.get('datasets', {}))
+    after, imported, issues = _load_native_scene(raw, native)
+    if after is None:
         return {'source': str(source_path), 'native': str(Path(native).resolve()), 'changes': [], 'issues': issues}
-    native_data = imported.get('datasets', {})
+    native_data = imported.get('datasets', {}) if imported else {}
     if raw.get('datasets') and not native_data:
         issues.append({'id': 'datasets', 'reason': 'Native file has no recoverable FigurePress dataset bindings.'})
-    after = normalize(imported)
-    changes, object_issues = _changes(before, after)
-    data_changes = _dataset_changes(
-        {'datasets': raw.get('datasets', {}), 'items': before['items']},
-        {'datasets': native_data, 'items': after['items']})
+    changes, object_issues = _scene_changes(before, dict(after, datasets=native_data))
     return {'source': str(source_path), 'native': str(Path(native).resolve()),
-            'changes': data_changes + changes,
-            'issues': issues + object_issues, 'objects': len(after['items'])}
+            'changes': changes, 'issues': issues + object_issues, 'objects': len(after['items'])}
+
+
+def _change_map(changes):
+    return {change['id']: {key: value for key, value in change.items() if key != 'id'} for change in changes}
+
+
+def _merge_data(current, native):
+    """Merge sparse row-level edits, returning changes and conflict records."""
+    current_rows = {row['index']: row for row in current or []}
+    native_rows = {row['index']: row for row in native or []}
+    merged, conflicts = {}, []
+    for index in sorted(set(current_rows) | set(native_rows)):
+        for field in ('label', 'value'):
+            c = current_rows.get(index, {}).get(field)
+            n = native_rows.get(index, {}).get(field)
+            if c is not None and n is not None and not _same(c, n):
+                conflicts.append(dict(field=f'data[{index}].{field}', base=None, current=c, native=n))
+            elif n is not None:
+                merged.setdefault(index, {'index': index})[field] = n
+            elif c is not None:
+                merged.setdefault(index, {'index': index})[field] = c
+    return list(merged.values()), conflicts
+
+
+def merge_scene(base, current, native, output, formats=None):
+    """Three-way merge native edits and current JSON edits over a common base."""
+    base_path, current_path = Path(base).expanduser().resolve(), Path(current).expanduser().resolve()
+    base_raw, _ = load_scene(base_path)
+    current_raw, _ = load_scene(current_path)
+    base_scene = normalize(base_raw, base_path.parent)
+    current_scene = normalize(current_raw, current_path.parent)
+    native_scene, imported, issues = _load_native_scene(base_raw, native)
+    if native_scene is None:
+        return {'merged': False, 'output': None, 'conflicts': [], 'issues': issues}
+    base_scene_with_data = dict(base_scene, datasets=base_raw.get('datasets', {}))
+    current_scene_with_data = dict(current_scene, datasets=current_raw.get('datasets', {}))
+    native_scene_with_data = dict(native_scene, datasets={})
+    if imported:
+        native_scene_with_data['datasets'] = imported.get('datasets', {})
+    current_changes, current_issues = _scene_changes(base_scene_with_data, current_scene_with_data)
+    native_changes, native_issues = _scene_changes(base_scene_with_data, native_scene_with_data)
+    current_map, native_map = _change_map(current_changes), _change_map(native_changes)
+    merged_changes, conflicts = [], []
+    for ident in sorted(set(current_map) | set(native_map)):
+        fields = {'id': ident}
+        for field in sorted(set(current_map.get(ident, {})) | set(native_map.get(ident, {}))):
+            c, n = current_map.get(ident, {}).get(field), native_map.get(ident, {}).get(field)
+            if field == 'data':
+                rows, row_conflicts = _merge_data(c, n)
+                for conflict in row_conflicts:
+                    conflicts.append(dict(id=ident, **conflict))
+                if rows:
+                    fields[field] = rows
+                continue
+            if field in current_map.get(ident, {}) and field in native_map.get(ident, {}) and not _same(c, n):
+                base_item = next((item for item in base_scene['items'] if item['id'] == ident), {})
+                conflicts.append(dict(id=ident, field=field,
+                                      base=base_item.get(field), current=c, native=n))
+            elif field in native_map.get(ident, {}):
+                fields[field] = n
+            else:
+                fields[field] = c
+        if len(fields) > 1:
+            merged_changes.append(fields)
+    result = {'merged': not conflicts, 'output': None, 'conflicts': conflicts,
+              'issues': issues + current_issues + native_issues}
+    if conflicts or result['issues']:
+        return result
+    from scene_edit import edit_scene
+    written = edit_scene(current_path, output, merged_changes, formats)
+    return {**result, **written, 'merged': True}
 
 
 def sync_scene(source, native, output, formats=None):
@@ -138,21 +220,34 @@ def sync_scene(source, native, output, formats=None):
     return {**result, **written}
 
 
-def write_imported_scene(source, output, formats=None, *, slide=1, page=None):
-    """Persist a native-page import and optionally render its editable outputs."""
+def write_imported_scene(source, output, formats=None, *, slide=1, page=None, all_pages=False):
+    """Persist one native page, or every page as numbered scene files."""
     from render import render_figure
     source = Path(source).expanduser().resolve()
     stem = Path(output).expanduser().resolve()
     if stem.suffix.lower() == '.json':
         stem = stem.with_suffix('')
-    scene, issues = read_native(source, slide=slide, page=page)
-    if issues or scene is None:
+    if all_pages:
+        from native_scene import native_page_names
+        page_names = native_page_names(source)
+        pages = []
+        for index, page_name in enumerate(page_names):
+            page_stem = stem.with_name(f'{stem.name}-{index + 1}')
+            page_result = write_imported_scene(
+                source, page_stem, formats, slide=index + 1,
+                page=None if source.suffix.lower() == '.pptx' else page_name)
+            pages.append(page_result)
+        return {'source': str(source), 'pages': pages, 'issues': [i for p in pages for i in p.get('issues', [])]}
+    from native_scene import read_native
+    scene, issues = read_native(source, slide=slide, page=page, partial=True)
+    if scene is None:
         return {'source': str(source), 'files': {}, 'issues': issues}
     target = Path(str(stem)+'.json')
     target.parent.mkdir(parents=True, exist_ok=True)
+    scene = migrate_scene(scene)
     target.write_text(json.dumps(scene, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
     result = render_figure(scene, stem, formats, target.parent)
     result['files']['json'] = str(target)
     result['source'] = str(source)
-    result['issues'] = []
+    result['issues'] = issues
     return result
