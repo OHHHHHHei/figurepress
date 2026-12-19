@@ -116,7 +116,10 @@ def _scene_changes(before, after):
 
 
 def _load_native_scene(base_raw, native):
-    imported, issues = read_native(native, datasets=base_raw.get('datasets', {}))
+    # Keep supported objects available when one native object is outside the
+    # importer coverage. The caller still receives the issue list and can
+    # decide whether to write the partial result.
+    imported, issues = read_native(native, datasets=base_raw.get('datasets', {}), partial=True)
     if imported is None:
         return None, None, issues
     return normalize(imported), imported, issues
@@ -135,28 +138,52 @@ def inspect_changes(source, native):
         issues.append({'id': 'datasets', 'reason': 'Native file has no recoverable FigurePress dataset bindings.'})
     changes, object_issues = _scene_changes(before, dict(after, datasets=native_data))
     return {'source': str(source_path), 'native': str(Path(native).resolve()),
-            'changes': changes, 'issues': issues + object_issues, 'objects': len(after['items'])}
+            'changes': changes, 'issues': issues + object_issues, 'objects': len(after['items']),
+            'partial': bool(issues or object_issues)}
 
 
 def _change_map(changes):
     return {change['id']: {key: value for key, value in change.items() if key != 'id'} for change in changes}
 
 
-def _merge_data(current, native):
+def _base_rows(scene, ident):
+    """Return complete dataset rows for the item that owns a data change."""
+    def walk(items):
+        for item in items or ():
+            yield item
+            yield from walk(item.get('items'))
+
+    owner = next((item for item in walk(scene.get('items')) if item.get('id') == ident), None)
+    if not owner:
+        return []
+    name = owner.get('dataset') or owner.get('binding', {}).get('dataset')
+    data = scene.get('datasets', {}).get(name, {})
+    return [{'index': index, 'label': label, 'value': value}
+            for index, (label, value) in enumerate(zip(data.get('labels', ()), data.get('values', ())), 1)]
+
+
+def _merge_data(base, current, native):
     """Merge sparse row-level edits, returning changes and conflict records."""
+    base_rows = {row['index']: row for row in base or []}
     current_rows = {row['index']: row for row in current or []}
     native_rows = {row['index']: row for row in native or []}
     merged, conflicts = {}, []
-    for index in sorted(set(current_rows) | set(native_rows)):
+    for index in sorted(set(base_rows) | set(current_rows) | set(native_rows)):
         for field in ('label', 'value'):
-            c = current_rows.get(index, {}).get(field)
-            n = native_rows.get(index, {}).get(field)
-            if c is not None and n is not None and not _same(c, n):
-                conflicts.append(dict(field=f'data[{index}].{field}', base=None, current=c, native=n))
-            elif n is not None:
-                merged.setdefault(index, {'index': index})[field] = n
-            elif c is not None:
-                merged.setdefault(index, {'index': index})[field] = c
+            base_value = base_rows.get(index, {}).get(field)
+            has_current = field in current_rows.get(index, {})
+            has_native = field in native_rows.get(index, {})
+            current_value = current_rows.get(index, {}).get(field, base_value)
+            native_value = native_rows.get(index, {}).get(field, base_value)
+            current_changed = has_current and not _same(current_value, base_value)
+            native_changed = has_native and not _same(native_value, base_value)
+            if current_changed and native_changed and not _same(current_value, native_value):
+                conflicts.append(dict(field=f'data[{index}].{field}', base=base_value,
+                                      current=current_value, native=native_value))
+            elif native_changed:
+                merged.setdefault(index, {'index': index})[field] = native_value
+            elif current_changed:
+                merged.setdefault(index, {'index': index})[field] = current_value
     return list(merged.values()), conflicts
 
 
@@ -184,7 +211,7 @@ def merge_scene(base, current, native, output, formats=None):
         for field in sorted(set(current_map.get(ident, {})) | set(native_map.get(ident, {}))):
             c, n = current_map.get(ident, {}).get(field), native_map.get(ident, {}).get(field)
             if field == 'data':
-                rows, row_conflicts = _merge_data(c, n)
+                rows, row_conflicts = _merge_data(_base_rows(base_raw, ident), c, n)
                 for conflict in row_conflicts:
                     conflicts.append(dict(id=ident, **conflict))
                 if rows:
@@ -250,4 +277,6 @@ def write_imported_scene(source, output, formats=None, *, slide=1, page=None, al
     result['files']['json'] = str(target)
     result['source'] = str(source)
     result['issues'] = issues
+    result['imported_objects'] = result.get('objects', len(scene.get('items', [])))
+    result['skipped_objects'] = [issue.get('id') for issue in issues if issue.get('id') != 'page']
     return result

@@ -106,7 +106,7 @@ def _item(raw, defaults, base_dir):
     if kind in ('text', 'rect', 'roundRect', 'ellipse', 'diamond'):
         allowed.add('runs')
     if kind in BOXES:
-        allowed |= {'x', 'y', 'w', 'h'}
+        allowed |= {'x', 'y', 'w', 'h', 'rotation'}
     _fields(raw, allowed, kind)
     ident = _text(raw.get('id'), 'id')
     if not ident.strip() or any(c in ident for c in '\t\n'):
@@ -125,6 +125,8 @@ def _item(raw, defaults, base_dir):
     if kind in BOXES:
         item.update(x=_number(raw.get('x'), 'x'), y=_number(raw.get('y'), 'y'),
                     w=_size(raw.get('w'), 'w'), h=_size(raw.get('h'), 'h'))
+        if 'rotation' in raw:
+            item['rotation'] = _number(raw['rotation'], 'rotation') % 360
     if kind == 'line':
         item['arrow'] = _bool(raw.get('arrow', False), 'arrow')
         if 'bus' in raw:

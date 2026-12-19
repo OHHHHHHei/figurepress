@@ -36,9 +36,24 @@ def _style(obj):
 
 def _edge(obj):
     style = obj['style']
-    if obj['label'] or style.get('startArrow', 'none') != 'none':
-        raise ValueError('edge labels and start arrows are unsupported')
+    if obj['label']:
+        raise ValueError('edge labels are unsupported')
+    start_arrow = style.get('startArrow', 'none') != 'none'
+    end_arrow = style.get('endArrow', 'none') != 'none'
+    if start_arrow and end_arrow:
+        raise ValueError('edges with arrows at both ends are unsupported')
     fields = line_fields(obj, obj['geometry'])
+    if start_arrow:
+        # FigurePress stores one arrow at the target. Reverse a start-only
+        # draw.io edge so its editable direction and arrow remain equivalent.
+        for left, right in (('from', 'to'), ('fromSide', 'toSide'),
+                            ('fromOffset', 'toOffset'), ('x1', 'x2'), ('y1', 'y2')):
+            fields[left], fields[right] = fields.get(right), fields.get(left)
+            if fields[left] is None:
+                fields.pop(left)
+            if fields[right] is None:
+                fields.pop(right)
+        fields['arrow'] = True
     for key, port in [('from', 'exit'), ('to', 'entry')]:
         if key not in fields:
             continue
@@ -69,18 +84,21 @@ def _polygon(obj, cell):
 
 def _item(obj, cell):
     style, geo = obj['style'], obj['geometry']
-    if float(style.get('rotation', 0)):
-        raise ValueError('rotated shape')
     if obj['class'] == 'edge':
         return _edge(obj)
     if obj['class'] == 'group':
-        return dict(kind='group', x=geo['x'], y=geo['y'], native=True, items=[])
+        item = dict(kind='group', x=geo['x'], y=geo['y'], native=True, items=[])
+        if float(style.get('rotation', 0)):
+            item['rotation'] = float(style['rotation']) % 360
+        return item
     if geo.get('relative'):
         raise ValueError('relative vertex geometry')
     shape = style.get('shape', 'rectangle')
     if shape == 'stencil':
         return _polygon(obj, cell)
     result = {**geo, **_style(obj)}
+    if float(style.get('rotation', 0)):
+        result['rotation'] = float(style['rotation']) % 360
     tokens = cell.get('style', '').split(';')
     if shape == 'image':
         uri = drawio.style_map(cell.get('style', ''))['image']

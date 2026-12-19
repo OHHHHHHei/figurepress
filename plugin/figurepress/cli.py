@@ -6,6 +6,7 @@ from pathlib import Path
 import sys
 
 from render import FORMATS, render_file
+from api import normalize_formats
 
 
 def _validate(argv):
@@ -35,7 +36,7 @@ def _edit_scene(argv):
     args = parser.parse_args(argv)
     try:
         changes = json.loads(args.changes.read_text(encoding='utf-8'))
-        result = edit_scene(args.source, args.output, changes, args.formats)
+        result = edit_scene(args.source, args.output, changes, normalize_formats(args.formats))
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f'figurepress: {exc}\n')
     print(json.dumps(result, ensure_ascii=False, indent=2))
@@ -51,7 +52,7 @@ def _native_import(argv):
     parser.add_argument('--page')
     parser.add_argument('--all-pages', action='store_true', help='write one numbered scene for every native page')
     args = parser.parse_args(argv)
-    print(json.dumps(write_imported_scene(args.source, args.output, args.formats,
+    print(json.dumps(write_imported_scene(args.source, args.output, normalize_formats(args.formats),
                                           slide=args.slide, page=args.page, all_pages=args.all_pages),
                      ensure_ascii=False, indent=2))
 
@@ -65,7 +66,8 @@ def _merge_scene(argv):
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--formats', nargs='+', choices=FORMATS)
     args = parser.parse_args(argv)
-    print(json.dumps(merge_scene(args.base, args.current, args.native, args.output, args.formats),
+    print(json.dumps(merge_scene(args.base, args.current, args.native, args.output,
+                                 normalize_formats(args.formats)),
                      ensure_ascii=False, indent=2))
 
 
@@ -108,7 +110,7 @@ def _native_sync(argv):
     parser.add_argument('--output', required=True, type=Path)
     parser.add_argument('--formats', nargs='+', choices=FORMATS)
     args = parser.parse_args(argv)
-    print(json.dumps(sync_scene(args.source, args.native, args.output, args.formats),
+    print(json.dumps(sync_scene(args.source, args.native, args.output, normalize_formats(args.formats)),
                      ensure_ascii=False, indent=2))
 
 
@@ -177,7 +179,7 @@ def main():
             from preview import export_document_pdf
             result = export_document_pdf(args.source, str(args.output) + '.pdf')
         else:
-            result = render_file(args.source, args.output, args.formats,
+            result = render_file(args.source, args.output, normalize_formats(args.formats),
                                  svg=args.from_svg or suffix == '.svg')
     except (ValueError, OSError, RuntimeError) as exc:
         parser.exit(1, f'figurepress: {exc}\n')
