@@ -56,3 +56,15 @@ python3 plugin/figurepress/cli.py inspect-pptx out/components.pptx --compact --q
 python3 plugin/figurepress/cli.py validate examples/components.json --limit 10
 python3 plugin/figurepress/preview.py out/components.drawio --ids n-branches --output out/detail.png
 ```
+
+## 原生文件回写
+
+已有 FigurePress 文件被 PowerPoint 或 draw.io 手动修改后，先调用 `inspect_changes` 比较场景 JSON 和原生文件。确认差异后调用 `sync_scene`，输出新的 JSON 和其他格式。也可以调用 `import_figure` 把一个页面转换成 FigurePress 场景。转换范围以 `issues` 为准，不支持的复杂图表、旋转对象、合并单元格和无法唯一识别的对象不会被猜测。
+
+使用新的 `output` 前缀可以保留原始场景文件。对象名称和 draw.io 的 FigurePress 元数据用于稳定匹配，PPTX 内部数字 ID 变化不会影响匹配。
+
+## Native writeback
+
+After editing a FigurePress-generated PPTX or draw.io file manually, call `inspect_changes` to compare it with the scene JSON. Review the result, then call `sync_scene` to write supported changes into a new JSON scene and regenerate other formats. `import_figure` can convert a native page into a FigurePress scene. The `issues` field is the conversion boundary. Complex charts, rotated objects, merged cells, and ambiguous objects are reported instead of guessed.
+
+Use a new `output` stem so the original scene remains unchanged. Object names and FigurePress draw.io metadata provide stable matching when native numeric IDs change.

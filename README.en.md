@@ -55,3 +55,15 @@ Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions
 [Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
 
 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) served as a feature reference. FigurePress implements drawing and export independently.
+
+## Native writeback and format conversion
+
+v0.7.0 can read a FigurePress-generated PPTX or draw.io page back into an editable scene JSON. Supported groups, connectors, formulas, tables, and single-series column charts remain native objects. After manual edits, use `inspect-changes` to review stable object IDs and `sync-scene` to write supported changes into a new scene and regenerate another format. Objects that cannot be identified reliably are listed in `issues`.
+
+```sh
+python3 plugin/figurepress/cli.py import-figure figure.pptx --output out/imported --formats drawio
+python3 plugin/figurepress/cli.py inspect-changes scene.json --native edited.pptx
+python3 plugin/figurepress/cli.py sync-scene scene.json --native edited.pptx --output out/synced --formats drawio pptx
+```
+
+Data checks compare dataset row counts, missing or duplicate components, table and chart copies, and column-chart category positions and value labels. Local edits are stored as relative layout changes so a child continues to follow its parent group.

@@ -5,7 +5,7 @@ import json
 import re
 from urllib.parse import unquote
 
-from data_bindings import disagreements, key, parse_binding, updates_for
+from data_bindings import count_errors, disagreements, key, parse_binding, updates_for
 from vector_export import chart_parts
 
 
@@ -102,6 +102,10 @@ def bind_parts(ident, cells, spec):
     names = _expected(link['role'], link['count'])
     if link['role'] == 'chart' and 'p-title-'+ident[2:] in cells:
         names.add('title')
+    actual = {key[2:-len(ident[2:])-1] for key, (_, cell) in cells.items()
+              if cell.get('parent') == ident and key.startswith('p-') and key.endswith('-'+ident[2:])}
+    if actual != names:
+        raise ValueError(f'{ident}: binding count does not match generated components: {sorted(actual ^ names)}')
     for name in sorted(names):
         part = f'p-{name}-{ident[2:]}'
         if part not in cells or cells[part][1].get('parent') != ident:
@@ -114,11 +118,18 @@ def audit_data(objects):
     entries = list(linked_entries(objects.values()))
     # A differing value already explains bar geometry derived from that value.
     disputed = {entry[0] for entry, _ in disagreements(entries)}
-    parts, errors, unchecked = defaultdict(dict), {}, {}
+    parts, unchecked = defaultdict(dict), {}
+    links = {i: o['binding'] for i, o in objects.items() if 'binding' in o and 'part' not in o['binding']}
+    errors = count_errors(links)
     for obj in objects.values():
         link = obj.get('binding', {})
         if 'part' in link:
-            parts[obj['parent']][link['part']] = obj
+            members = parts[obj['parent']]
+            if link['part'] in members:
+                errors[obj['id']] = f"Duplicate bound component {link['part']}"
+            members[link['part']] = obj
+        elif not link and obj['parent'] in links and obj['id'].startswith('p-'):
+            errors[obj['id']] = 'Generated component lacks its binding'
         elif not link and obj['id'].startswith(('p-bar-0-', 'p-r1c0-')):
             unchecked[obj['parent']] = 'Generated data group lacks binding information.'
     for parent in parts:
@@ -130,18 +141,28 @@ def audit_data(objects):
         if role not in ('chart', 'table') or 'part' in link:
             continue
         members = parts[ident]
-        missing = _expected(role, link['count']) - members.keys()
-        if missing:
-            errors[ident] = f'Missing bound components: {sorted(missing)}'
-        elif any(m['binding']['dataset'] != link['dataset'] for m in members.values()):
+        expected = _expected(role, link['count'])
+        missing = expected - members.keys()
+        extra = members.keys() - expected - ({'title'} if role == 'chart' else set())
+        if missing or extra:
+            errors[ident] = f'Missing bound components: {sorted(missing)}, extra: {sorted(extra)}'
+        elif any(any(m['binding'][k] != link[k] for k in ('dataset', 'count')) for m in members.values()):
             errors[ident] = 'Inconsistent component binding'
-        elif role == 'chart' and link['dataset'] not in disputed:
+        elif role == 'chart':
             try:
                 for change in _layout(group, members, {}):
                     obj = objects[change['id']]
-                    if obj['binding']['part'].startswith('bar-') and any(
-                            abs(change[k]-obj['geometry'][k]) > 0.5 for k in ('y', 'h') if k in change):
-                        errors[obj['id']] = 'Bar height or baseline differs from the chart values'
+                    part, geo = obj['binding']['part'], obj['geometry']
+                    if not part.startswith(('bar-', 'label-', 'value-')):
+                        continue
+                    # Compare local slot centres. Moving the whole group is harmless.
+                    centre = geo['x'] + geo['w']/2
+                    expected_x = change.get('x', geo['x']) + change.get('w', geo['w'])/2
+                    if abs(centre - expected_x) > 0.5:
+                        errors[obj['id']] = f'{part} is outside its category position'
+                    elif link['dataset'] not in disputed and part.startswith(('bar-', 'value-')) and any(
+                            abs(change[k]-geo[k]) > 0.5 for k in ('y', 'h') if k in change):
+                        errors[obj['id']] = 'Bar height, baseline or value label differs from the chart values'
             except (KeyError, ValueError) as exc:
                 errors[ident] = str(exc)
     return dict(data=entries, data_errors=errors, data_unchecked=unchecked)

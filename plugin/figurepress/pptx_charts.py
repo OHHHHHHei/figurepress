@@ -20,11 +20,11 @@ def _rels_path(part):
     return posixpath.join(directory, '_rels', filename + '.rels')
 
 
-def _target(deck, part, reference):
+def part_target(deck, part, reference):
     rels = parse_xml(deck.read(_rels_path(part)))
     if reference is None:
         raise ValueError(f'missing chart data reference in {part}')
-    rid = next((v for k, v in reference.items() if k.endswith(':id')), None)
+    rid = next((v for k, v in reference.items() if k.endswith((':id', ':embed'))), None)
     for rel in rels:
         if rel.get('Id') == rid and rel.get('TargetMode') != 'External':
             target = posixpath.join(posixpath.dirname(part), unquote(rel.get('Target')))
@@ -43,7 +43,10 @@ def _cache(chart):
         cache = child(ref, kind + 'Cache')
         if cache is None:
             raise ValueError('missing chart cache')
-        values = {int(pt.get('idx', '-1')): child(pt, 'v') for pt in cache if tag(pt) == 'pt'}
+        rows = [pt for pt in cache if tag(pt) == 'pt']
+        values = {int(pt.get('idx', '-1')): child(pt, 'v') for pt in rows}
+        if len(values) != len(rows):
+            raise ValueError('duplicate chart point index')
         count = child(cache, 'ptCount')
         n = int(count.get('val', '0')) if count is not None else len(values)
         if not n or len(values) != n or any(values.get(i) is None for i in range(n)):
@@ -56,14 +59,23 @@ def _cache(chart):
 
 def _read_chart(deck, part, el):
     ref = child(el, 'graphic', 'graphicData', 'chart')
-    path = _target(deck, part, ref)
+    path = part_target(deck, part, ref)
     root = parse_xml(deck.read(path))
     series, points = _cache(root)
     return path, root, series, points
 
 
 def _sheet_cells(book, sheet, count):
-    cells = {c.get('r'): c for c in sheet.iter() if tag(c) == 'c'}
+    cells = {}
+    for cell in sheet.iter():
+        if tag(cell) != 'c':
+            continue
+        ref = cell.get('r', '')
+        if ref in cells:
+            raise ValueError(f'duplicate worksheet cell {ref}')
+        if ref[:1] in ('A', 'B') and ref[1:].isdigit() and int(ref[1:]) > count+1 and len(cell):
+            raise ValueError(f'extra worksheet data at {ref}')
+        cells[ref] = cell
     strings = []
     if 'xl/sharedStrings.xml' in book.namelist():
         strings = [''.join(t.text or '' for t in si.iter() if tag(t) == 't')
@@ -123,7 +135,8 @@ def _restore_book(deck, path, root, series, points, replacements):
     replacements[book] = _workbook([v.text or '' for v in points['label']], [v.text for v in points['value']])
 
 
-def chart_data(deck, part, el, ident, link=None, updates=None, replacements=None, restore=False):
+def chart_data(deck, part, el, ident, link=None, updates=None, replacements=None, restore=False,
+               *, include_style=False):
     path, chart, series, points = _read_chart(deck, part, el)
     count = len(points['value'])
     if link and count != link['count']:
@@ -138,6 +151,17 @@ def chart_data(deck, part, el, ident, link=None, updates=None, replacements=None
                     point.text = updates[entry]
                 entries.append((entry, ident, point.text or ''))
     data = {field+'s': [p.text or '' for p in column] for field, column in points.items()}
+    if include_style:
+        from pptx_format import paint_style, plain_text, _font_style
+        plot = child(chart, 'chart', 'plotArea')
+        direction = child(plot, 'barChart', 'barDir')
+        if direction is None or direction.get('val') != 'col':
+            raise ValueError('only column charts can be converted')
+        data['text'] = plain_text(child(chart, 'chart', 'title', 'tx', 'rich'))
+        data.update(paint_style(child(plot, 'catAx', 'spPr')))
+        labels_style = child(plot, 'barChart', 'dLbls', 'txPr', 'p', 'pPr')
+        data.update(_font_style(child(labels_style, 'defRPr')))
+        data['fill'] = paint_style(child(series, 'spPr')).get('fill', '#27857E')
     external = child(chart, 'externalData')
     if external is None:
         if restore:
@@ -151,7 +175,7 @@ def chart_data(deck, part, el, ident, link=None, updates=None, replacements=None
             reference = (formula.text or '') if formula is not None else ''
             if reference.replace('$', '').replace("'", '') != f'Data!{col}2:{col}{count+1}':
                 raise ValueError('requires a Data sheet with categories in A and values in B from row 2')
-        book_path = _target(deck, path, external)
+        book_path = part_target(deck, path, external)
         with ZipFile(BytesIO(deck.read(book_path))) as book:
             sheet = parse_xml(book.read(_SHEET))
             data['workbook'] = {'labels': [], 'values': []}

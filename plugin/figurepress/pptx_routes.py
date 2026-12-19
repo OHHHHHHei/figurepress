@@ -35,7 +35,7 @@ def binding(el):
     return None
 
 
-def read_path(el, box):
+def read_path(el, box, *, include_polygons=False):
     """Read a single, open quadratic or polyline in parent coordinates."""
     if box.get('rotation') or box.get('flipH') or box.get('flipV') or not all(k in box for k in 'xywh'):
         return None
@@ -44,8 +44,11 @@ def read_path(el, box):
         return None
     path = paths[0]
     ops = [tag(op) for op in path]
+    closed = include_polygons and ops[-1:] == ['close']
+    if closed:
+        ops.pop()
     curve = ops == ['moveTo', 'quadBezTo']
-    if len(ops) == 2 and not curve:
+    if len(ops) == 2 and not curve and not include_polygons:
         meta = binding(el)
         if meta is None:
             return None
@@ -60,6 +63,8 @@ def read_path(el, box):
         points = [[box['x'] + int(pt.get('x'))*sx, box['y'] + int(pt.get('y'))*sy] for pt in vertices]
     except (TypeError, ValueError, ZeroDivisionError):
         return None  # Custom paths can contain guide formulas instead of explicit points.
+    if closed:
+        return dict(points=points, closed=True)
     return dict(sourcePoint=points[0], targetPoint=points[-1],
                 **({'control': points[1]} if curve else {'via': points[1:-1]}))
 

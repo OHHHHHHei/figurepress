@@ -82,6 +82,26 @@ class LinkedDataTest(unittest.TestCase):
         doc.write(path, encoding='utf-8')
         self.assertIn('value-0', self.check('drawio')[0]['suggestion'])
 
+    def test_category_swap_duplicate_parts_and_wrong_binding_count(self):
+        self.edit('drawio', dict(id='n-bars', x=240))
+        self.assertEqual(self.check('drawio'), [])
+        with self.assertRaisesRegex(ValueError, 'count'):
+            self.edit('drawio', dict(id='n-bars', bind=dict(dataset='rain', role='chart', count=1)))
+        changes = []
+        for field in ('bar', 'value'):
+            left, right = self.inspect('drawio', ids=[f'p-{field}-{i}-bars' for i in range(2)])
+            changes.extend([dict(id=left['id'], x=right['geometry']['x']),
+                            dict(id=right['id'], x=left['geometry']['x'])])
+        self.edit('drawio', *changes)
+        self.assertEqual({issue['ids'][0] for issue in self.check('drawio')}, {c['id'] for c in changes})
+        path = Path(self.files['drawio'])
+        doc = ET.parse(path)
+        clone = ET.fromstring(ET.tostring(doc.find('.//mxCell[@id="p-bar-1-bars"]')))
+        clone.set('id', 'copy')
+        doc.find('.//root').append(clone)
+        doc.write(path, encoding='utf-8')
+        self.assertIn(['copy'], [issue['ids'] for issue in self.check('drawio')])
+
     def test_rebind_after_workbook_and_metadata_loss(self):
         from xml_text import parse_xml, tag
         path = Path(self.files['pptx'])

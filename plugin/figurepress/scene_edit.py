@@ -14,9 +14,20 @@ from render import render_figure
 def _patch(item, fields, original):
     for axis in 'xy':
         delta = 'd'+axis
-        if delta in fields and original['kind'] != 'repeat':
+        if original['kind'] == 'repeat':
+            continue  # dx/dy on a repeat specify its stride.
+        if delta in fields and axis in fields:
+            raise ValueError(f'choose {axis} or {delta}')
+        if item is not original and axis in original and (delta in fields or axis in fields):
+            # A generated child follows its layout. Migrate an old absolute override
+            # when it is next positioned, including repeated edits in one batch.
+            origin = original[axis]
+            position = item.pop(axis, origin + item.get(delta, 0))
             if axis in fields:
-                raise ValueError(f'choose {axis} or {delta}')
+                fields[delta] = _number(fields.pop(axis), axis) - origin
+            else:
+                fields[delta] = position - origin + _number(fields[delta], delta)
+        elif delta in fields:
             position = item.get(axis, original.get(axis, 0))
             fields[axis] = _number(position, axis) + _number(fields.pop(delta), delta)
     if 'text' in fields and 'runs' not in fields and ('runs' in original or 'runs' in item):
@@ -69,7 +80,7 @@ def _apply(scene, changes):
 
 
 def _rebase(item, old, new):
-    if item.get('src') and not Path(item['src']).is_absolute():
+    if item.get('src') and not item['src'].startswith('data:image/') and not Path(item['src']).is_absolute():
         item['src'] = os.path.relpath(old/item['src'], new)
     for child in item.get('items', []):
         _rebase(child, old, new)
@@ -83,13 +94,18 @@ def edit_scene(source, output, changes, formats=None):
     stem = Path(output).expanduser().resolve()
     if stem.suffix.lower() == '.json':
         stem = stem.with_suffix('')
-    target = Path(str(stem)+'.json')
     scene = json.loads(source.read_text(encoding='utf-8'))
     updated = _apply(scene, changes)
-    if source.parent != target.parent:
-        _rebase(scene, source.parent, target.parent)
+    return write_revision(scene, source.parent, stem, formats, updated)
+
+
+def write_revision(scene, origin, stem, formats, updated):
+    """Save a revision alongside its exports, keeping relative assets usable."""
+    target = Path(str(stem)+'.json')
+    if origin != target.parent:
+        _rebase(scene, origin, target.parent)
         for patch in scene.get('overrides', {}).values():
-            _rebase(patch, source.parent, target.parent)
+            _rebase(patch, origin, target.parent)
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix='.figurepress-') as folder:
         staged = Path(folder)/target.name

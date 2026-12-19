@@ -131,7 +131,7 @@ def _object_extension(item):
 def _nonvisual(ident, item):
     head = f'<p:cNvPr id="{ident}" name="{escape(item["id"])}"'
     extra = _object_extension(item)
-    return head + (f'>{extra}</p:cNvPr>' if extra else '/>')
+    return head + f'>{extra}</p:cNvPr>'
 
 
 def _shape(ident, item, geometry, transform, fill, extra=''):

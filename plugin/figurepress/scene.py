@@ -1,5 +1,6 @@
 """Validate a figure once, then resolve its attached line endpoints in pixels."""
 
+from base64 import b64decode
 import math
 import re
 from pathlib import Path
@@ -181,15 +182,20 @@ def _item(raw, defaults, base_dir):
         if len(item['labels']) != len(item['values']) or any(v < 0 for v in item['values']):
             raise ValueError('supply one nonnegative value per label for the column chart')
     elif kind == 'image':
-        path = base_dir / _text(raw.get('src'), 'src')
-        data = path.read_bytes()
+        src = _text(raw.get('src'), 'src')
+        if src.startswith(('data:image/png;base64,', 'data:image/jpeg;base64,')):
+            data = b64decode(src.split(',', 1)[1], validate=True)
+        else:
+            path = base_dir / src
+            data = path.read_bytes()
+            item['src'] = path.resolve()
         if data.startswith(b'\x89PNG\r\n\x1a\n'):
             mime = 'image/png'
         elif data.startswith(b'\xff\xd8\xff'):
             mime = 'image/jpeg'
         else:
             raise ValueError('src must point to a PNG or JPEG image')
-        item.update(data=data, mime=mime, src=path.resolve())
+        item.update(data=data, mime=mime)
     if 'dashed' in raw:
         item['dashed'] = _bool(raw['dashed'], 'dashed')
     return item
@@ -274,6 +280,12 @@ def normalize(scene, base_dir=None):
                     if not isinstance(patch, dict) or {'id', 'kind'} & patch.keys():
                         raise ValueError('overrides must keep id and kind')
                     primitive = {k: v for k, v in {**primitive, **patch}.items() if v is not None}
+                    for axis in 'xy':
+                        delta = 'd' + axis
+                        if delta in primitive:
+                            if axis not in primitive or axis in patch:
+                                raise ValueError(f'{delta} requires a positioned item without an absolute {axis} override')
+                            primitive[axis] += _number(primitive.pop(delta), delta)
                 primitive, link = materialize(primitive, sources)
                 item = _item(primitive, defaults, base)
                 if link:

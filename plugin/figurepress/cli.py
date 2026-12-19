@@ -41,7 +41,48 @@ def _edit_scene(argv):
     print(json.dumps(result, ensure_ascii=False, indent=2))
 
 
+def _native_import(argv):
+    from scene_sync import write_imported_scene
+    parser = argparse.ArgumentParser(prog='figurepress import-figure')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--formats', nargs='+', choices=FORMATS)
+    parser.add_argument('--slide', type=int, default=1)
+    parser.add_argument('--page')
+    args = parser.parse_args(argv)
+    print(json.dumps(write_imported_scene(args.source, args.output, args.formats,
+                                          slide=args.slide, page=args.page),
+                     ensure_ascii=False, indent=2))
+
+
+def _native_diff(argv):
+    from scene_sync import inspect_changes
+    parser = argparse.ArgumentParser(prog='figurepress inspect-changes')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--native', required=True, type=Path)
+    args = parser.parse_args(argv)
+    print(json.dumps(inspect_changes(args.source, args.native), ensure_ascii=False, indent=2))
+
+
+def _native_sync(argv):
+    from scene_sync import sync_scene
+    parser = argparse.ArgumentParser(prog='figurepress sync-scene')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--native', required=True, type=Path)
+    parser.add_argument('--output', required=True, type=Path)
+    parser.add_argument('--formats', nargs='+', choices=FORMATS)
+    args = parser.parse_args(argv)
+    print(json.dumps(sync_scene(args.source, args.native, args.output, args.formats),
+                     ensure_ascii=False, indent=2))
+
+
 def main():
+    if sys.argv[1:2] == ['import-figure']:
+        return _native_import(sys.argv[2:])
+    if sys.argv[1:2] == ['inspect-changes']:
+        return _native_diff(sys.argv[2:])
+    if sys.argv[1:2] == ['sync-scene']:
+        return _native_sync(sys.argv[2:])
     if sys.argv[1:2] == ['edit-scene']:
         return _edit_scene(sys.argv[2:])
     if sys.argv[1:2] == ['validate']:

@@ -44,6 +44,12 @@ PPTX_CHANGE = schema({**SHAPE, 'slide': SLIDE, 'cells': {'type': 'array', 'items
 TOOLS = [
     {'name': 'figurepress_status', 'description': 'Check this live MCP process, version, tools, renderers and missing dependencies. Optionally compare with the client tool names or expected version.',
      'inputSchema': schema({'client_tools': {'type': 'array', 'items': {'type': 'string'}}, 'expected_version': {'type': 'string'}}, [])},
+    {'name': 'import_figure', 'description': 'Read an editable PPTX or draw.io page into a FigurePress JSON scene, retaining supported groups, paths, formulas and linked datasets. Unsupported objects are listed in issues.',
+     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS, 'slide': SLIDE, 'page': PAGE}, ['source', 'output'])},
+    {'name': 'inspect_changes', 'description': 'Compare a FigurePress scene with a manually edited PPTX or draw.io file by stable scene ID.',
+     'inputSchema': schema({'source': PATH, 'native': PATH}, ['source', 'native'])},
+    {'name': 'sync_scene', 'description': 'Import supported edits from a PPTX or draw.io file into a new JSON scene and regenerate selected formats.',
+     'inputSchema': schema({'source': PATH, 'native': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'native', 'output'])},
     {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
      'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px and named datasets shared by tables, charts and labels.'},
                             'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
@@ -105,6 +111,21 @@ def call_tool(name, args):
     if name == 'inspect_drawio':
         from drawio_edit import inspect_diagram
         return inspect_diagram(**args)
+    if name in ('import_figure', 'inspect_changes', 'sync_scene'):
+        absolute(args.get('native', args.get('source')), 'native' if 'native' in args else 'source')
+    if name == 'inspect_changes':
+        from scene_sync import inspect_changes
+        return inspect_changes(absolute(args['source'], 'source'), absolute(args['native'], 'native'))
+    if name == 'import_figure':
+        output = absolute(args.get('output'), 'output')
+        from scene_sync import write_imported_scene
+        return write_imported_scene(absolute(args['source'], 'source'), output,
+                                    args.get('formats'), slide=args.get('slide', 1), page=args.get('page'))
+    if name == 'sync_scene':
+        output = absolute(args.get('output'), 'output')
+        from scene_sync import sync_scene
+        return sync_scene(absolute(args['source'], 'source'), absolute(args['native'], 'native'),
+                          output, args.get('formats'))
     output = absolute(args.get('output'), 'output')
     if name == 'render_figure':
         if ('scene' in args) == ('scene_path' in args):

@@ -55,3 +55,15 @@ python3 scripts/package_plugins.py --install
 [查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
 
 项目以 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) 为功能参考，独立实现绘图和导出。
+
+## 原生文件回写与格式转换
+
+v0.7.0 可以读取 FigurePress 生成的 PPTX 或 draw.io 页面，恢复为可编辑的场景 JSON。支持的分组、连线、公式、表格和单系列柱状图会保留为原生对象。手动修改后，用 `inspect-changes` 查看稳定对象 ID 的差异，用 `sync-scene` 将支持的修改写回新场景并重新生成其他格式。无法可靠判断的对象会列在 `issues` 中。
+
+```sh
+python3 plugin/figurepress/cli.py import-figure figure.pptx --output out/imported --formats drawio
+python3 plugin/figurepress/cli.py inspect-changes scene.json --native edited.pptx
+python3 plugin/figurepress/cli.py sync-scene scene.json --native edited.pptx --output out/synced --formats drawio pptx
+```
+
+数据检查会核对共享数据的行数、缺失或重复组件、表格与图表副本，以及柱状图的类别位置和数值标签。局部编辑会保存为相对布局修改，父组移动时子对象仍跟随。

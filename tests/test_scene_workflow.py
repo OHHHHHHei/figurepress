@@ -42,6 +42,20 @@ class SceneWorkflowTest(unittest.TestCase):
             self.edit(dict(id='missing', text='unknown'))
         self.assertEqual(json.loads(Path(files['json']).read_text()), scene)
 
+    def test_adjusted_child_follows_nested_layout_in_either_order(self):
+        flow = dict(kind='pipeline', id='p', nodes=['A', 'B'])
+        copies = dict(kind='repeat', id='copies', count=2, dx=300, items=[flow], native=True)
+        group = dict(kind='group', id='encoder', x=100, native=True, items=[copies])
+        self.scene.write_text(json.dumps(dict(width=900, height=200, items=[group])))
+        move = dict(id='encoder', dx=100)
+        child = dict(id='encoder-copies-1-p-1', dx=20)
+        for changes in ([move, child], [child, move], [child]):
+            path = Path(self.edit(*changes)['files']['json'])
+            if len(changes) == 1:
+                call_tool('edit_scene', dict(source=str(path), changes=[move], output=str(path)))
+            a, b, edge, other = normalize(json.loads(path.read_text()))['items'][:4]
+            self.assertEqual((a['x'], b['x'], edge['x1'], other['x']), (220, 352, 340, 500))
+
     def test_patch_dataset(self):
         self.scene = ROOT/'examples/rainfall.json'
         files = self.edit(dict(id='measurements', data=[dict(index=1, value=8.8)]))['files']
