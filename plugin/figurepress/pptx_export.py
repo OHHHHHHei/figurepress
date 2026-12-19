@@ -9,6 +9,7 @@ from pptx_routes import extension
 from scene import line_points
 
 
+OBJECT_URI = 'urn:figurepress:object:1'
 _OPENXML = 'http://schemas.openxmlformats.org/'
 _P = _OPENXML + 'presentationml/2006/main'
 _A = _OPENXML + 'drawingml/2006/main'
@@ -116,8 +117,21 @@ def _text_body(text, item, tag='p:txBody'):
             f'<a:lstStyle/>{_paragraphs(text, item)}</{tag}>')
 
 
+def _object_extension(item):
+    attrs = dict(item.get('binding', {}))
+    if item.get('stack'):
+        attrs['stack'] = item['stack']
+    if not attrs:
+        return ''
+    encoded = ' '.join(f'{k}="{escape(str(v))}"' for k, v in attrs.items())
+    return (f'<a:extLst><a:ext uri="{OBJECT_URI}"><fp:object xmlns:fp="{OBJECT_URI}" '
+            f'{encoded}/></a:ext></a:extLst>')
+
+
 def _nonvisual(ident, item):
-    return f'<p:cNvPr id="{ident}" name="{escape(item["id"])}"/>'
+    head = f'<p:cNvPr id="{ident}" name="{escape(item["id"])}"'
+    extra = _object_extension(item)
+    return head + (f'>{extra}</p:cNvPr>' if extra else '/>')
 
 
 def _shape(ident, item, geometry, transform, fill, extra=''):
@@ -339,7 +353,7 @@ def pptx_bytes(scene: dict) -> bytes:
         if kind in ('rect', 'roundRect', 'ellipse', 'diamond', 'text'):
             preset = 'rect' if kind == 'text' else kind
             shape = _shape(ident, item, _preset(preset), _box(item), item['fill'])
-        elif kind == 'line' and 'control' not in item and 'via' not in item:
+        elif kind == 'line' and not {'control', 'via', 'route'} & item.keys():
             shape = _connector(ident, item, identifiers)
         elif kind in ('line', 'polyline'):
             shape = _freeform(ident, item, identifiers)

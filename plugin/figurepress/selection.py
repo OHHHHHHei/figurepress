@@ -10,7 +10,7 @@ def _matches(record, needle):
     return any(needle in cell.casefold() for row in record.get('rows', []) for cell in row)
 
 
-def select(objects, describe, key, *, ids=None, query=None, fields=None, compact=False):
+def select(objects, describe, key, *, summary, ids=None, query=None, fields=None, compact=False):
     """Filter before projection. Keep the original full response when no options are supplied."""
     if ids is None:
         ids = objects.keys()
@@ -27,10 +27,14 @@ def select(objects, describe, key, *, ids=None, query=None, fields=None, compact
         fields = ['id', 'name', 'label'] if key == 'shapes' else ['id', 'label']
     needle = _text(query, 'query').casefold() if query is not None else ''
     records = []
+    lightweight = bool(fields) and set(fields) <= {'id', 'name', 'parent', 'label', 'rows'}
     for ident in ids:
-        record = describe(ident, *objects[ident])
-        if needle and not _matches(record, needle):
-            continue
+        if needle or lightweight:
+            record = summary(ident, *objects[ident])
+            if needle and not _matches(record, needle):
+                continue
+        if not lightweight:
+            record = describe(ident, *objects[ident])
         if compact:
             records.append([record.get(f) for f in fields])
         elif fields:

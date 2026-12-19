@@ -1,6 +1,6 @@
 {
   "name": "figurepress",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "description": "Create scientific illustrations and edit existing PowerPoint slides and draw.io diagrams by object ID.",
   "skills": "./skills/",
   "mcpServers": "./.mcp.json",

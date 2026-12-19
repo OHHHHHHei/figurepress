@@ -1,68 +1,21 @@
 """Read-only diagnostics in 96 dpi page units. Heuristics report candidates for review."""
 
 from collections import Counter, defaultdict
-from functools import lru_cache
-from itertools import combinations
 import json
 import math
 from pathlib import Path
-import shutil
-import subprocess
-import unicodedata
 
 from fields import _list, _text
-from groups import bounds
+from data_bindings import disagreements
+from spatial import BoxIndex, rect as _rect
+from text_checks import check_text, installed_fonts as _fonts
 from render import _line_extrema
 from routing import crosses
 from scene import line_points, normalize, port_position
 
 
 CHECKS = ('outside_canvas', 'missing_font', 'text_overflow', 'overlap', 'edge_crossing',
-          'detached_endpoint', 'misalignment', 'uneven_spacing')
-
-
-@lru_cache(maxsize=1)
-def _fonts():
-    tool = shutil.which('fc-list')
-    if not tool:
-        return {}
-    result = subprocess.run([tool, '-f', r'%{family}\t%{file}\t%{style}\n'], capture_output=True, text=True)
-    fonts = {}
-    for row in result.stdout.splitlines():
-        parts = row.split('\t')
-        if len(parts) != 3:
-            continue
-        family, path, style = parts
-        for key in family.casefold().split(','):
-            if key not in fonts or style.lower().startswith(('regular', 'normal', 'book')):
-                fonts[key] = path
-    return fonts
-
-
-@lru_cache(maxsize=128)
-def _font(path):
-    try:
-        from PIL import ImageFont
-        return ImageFont.truetype(path, 100)
-    except (ImportError, OSError):
-        return None
-
-
-def _measure(obj, path):
-    size = obj['fontSize']
-    font = _font(path) if path else None
-
-    def width(text):
-        if font and hasattr(font, 'getlength'):
-            return font.getlength(text)*size/100
-        return size*sum(1 if unicodedata.east_asian_width(c) in 'WF' else 0.55 for c in text)
-
-    lines = obj['text'].split('\n')
-    if obj.get('runs'):
-        w = sum(width(r['text'])*(0.72 if r.get('script') else 1) for r in obj['runs'])
-    else:
-        w = max(map(width, lines))
-    return w*(1.04 if obj.get('bold') else 1), len(lines)*size*1.12
+          'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
 
 
 def _segments(item):
@@ -75,11 +28,6 @@ def _segments(item):
     else:
         points = line_points(item)
     return list(zip(points, points[1:]))
-
-
-def _rect(obj, inset=0):
-    x, y, w, h = bounds(obj)
-    return x+inset, y+inset, x+w-inset, y+h-inset
 
 
 def _siblings(boxes):
@@ -103,14 +51,6 @@ def _siblings(boxes):
                 yield sorted(row, key=lambda b: b[axis]), axis, cross, size
 
 
-def _ink_box(obj, width, height):
-    # Text frames include generous authoring margins. Only compare their visible label area.
-    width, height = min(width, obj['w']), min(height*0.84, obj['h'])
-    factor = {'left': 0, 'center': 0.5, 'right': 1}.get(obj.get('align'), 0.5)
-    x = obj['x'] + (obj['w']-width)*factor
-    return dict(obj, x=x, y=obj['y']+(obj['h']-height)/2, w=width, h=height)
-
-
 def _hits(node, a, b):
     if node['kind'] != 'ellipse':
         return crosses(a, b, _rect(node, 1))
@@ -122,10 +62,8 @@ def _hits(node, a, b):
     return (x+t*dx)**2 + (y+t*dy)**2 < 1
 
 
-def _overlaps(visible, report):
-    for a, b in combinations(visible.values(), 2):
-        ax, ay, ar, ab = _rect(a)
-        bx, by, br, bb = _rect(b)
+def _overlaps(index, report):
+    for a, b, (ax, ay, ar, ab), (bx, by, br, bb) in index.pairs():
         dx, dy = min(ar, br)-max(ax, bx), min(ab, bb)-max(ay, by)
         if min(dx, dy) <= 1:
             continue
@@ -151,7 +89,7 @@ def _alignment(boxes, report):
             report('uneven_spacing', row, f'Distribute evenly along {axis}.', gap=round(sum(gaps)/len(gaps), 2))
 
 
-def _edges(items, boxes, visible, enabled, report):
+def _edges(items, boxes, index, enabled, report):
     for edge in items:
         if edge['kind'] not in ('line', 'polyline') or edge.get('closed'):
             continue
@@ -172,10 +110,12 @@ def _edges(items, boxes, visible, enabled, report):
                 report('detached_endpoint', [edge, node], 'Reconnect the endpoint.', terminal=key)
         if 'edge_crossing' not in enabled:
             continue
-        path = _segments(edge)
-        for node in visible.values():
+        path = None
+        for node in index.near(edge):
             if node['id'] in (edge.get('from'), edge.get('to')) or min(node['w'], node['h']) <= 2:
                 continue
+            if path is None:
+                path = _segments(edge)
             rect = _rect(node, 1)
             if all(rect[0] < x < rect[2] and rect[1] < y < rect[3] for x, y in (path[0][0], path[-1][1])):
                 continue
@@ -183,12 +123,19 @@ def _edges(items, boxes, visible, enabled, report):
                 report('edge_crossing', [edge, node], 'Route around this object or add waypoints.')
 
 
-def _load_view(scene, scene_path, source, slide, page):
+def _check_data(entries, report):
+    for (dataset, index, field), copies in disagreements(entries):
+        owners = dict.fromkeys(owner.split('/xlsx')[0] for owner, _ in copies)
+        report('dataset_mismatch', [{'id': i} for i in owners], 'Correct the linked data entry.',
+               dataset=dataset, index=index, field=field, copies=dict(copies))
+
+
+def _load_view(scene, scene_path, source, slide, page, include_data):
     if sum(v is not None for v in (scene, scene_path, source)) != 1:
         raise ValueError('provide exactly one of scene, scene_path or source')
     if source is not None:
         from document_view import document_view
-        return document_view(source, slide=slide, page=page)
+        return document_view(source, slide=slide, page=page, include_data=include_data)
     if scene_path is not None:
         path = Path(scene_path).expanduser().resolve()
         return normalize(json.loads(path.read_text(encoding='utf-8')), path.parent)
@@ -201,7 +148,7 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
     enabled = set(CHECKS if checks is None else [_text(c, 'check') for c in _list(checks, 'checks')])
     if enabled - set(CHECKS):
         raise ValueError(f'unknown checks: {sorted(enabled - set(CHECKS))}')
-    view = _load_view(scene, scene_path, source, slide, page)
+    view = _load_view(scene, scene_path, source, slide, page, 'dataset_mismatch' in enabled)
     boxes = {b['id']: b for b in view['items'] if 'w' in b and b['kind'] not in ('group', 'freeform')}
     visible = boxes.copy()
     issues, counts = [], Counter()
@@ -223,23 +170,17 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
                 points = [(x, y), (u, v)]
             if any(x < -0.01 or y < -0.01 or x > view['width']+0.01 or y > view['height']+0.01 for x, y in points):
                 report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
-        if obj.get('text') and obj.get('fontSize') and measure:
-            family = obj.get('fontFamily') or ''
-            path = fonts.get(family.casefold())
-            if fonts and family and not family.startswith('+') and not path:
-                report('missing_font', [obj], 'Choose an installed font.', family=family)
-            w, h = _measure(obj, path)
-            if obj['kind'] == 'text':
-                visible[obj['id']] = _ink_box(obj, w, h)
-            if w > obj['w']+1 or h > obj['h']+1:
-                report('text_overflow', [obj], 'Increase the text box or reduce font size.',
-                       suggested=dict(w=max(obj['w'], math.ceil(w)), h=max(obj['h'], math.ceil(h))))
+        if measure and (obj.get('text') or obj['kind'] == 'table'):
+            check_text(obj, fonts, visible, report)
+    if 'dataset_mismatch' in enabled:
+        _check_data(view.get('data', []), report)
+    index = BoxIndex(visible.values()) if enabled & {'overlap', 'edge_crossing'} else None
     if 'overlap' in enabled:
-        _overlaps(visible, report)
+        _overlaps(index, report)
     if enabled & {'misalignment', 'uneven_spacing'}:
         _alignment(boxes, report)
     if enabled & {'edge_crossing', 'detached_endpoint'}:
-        _edges(view['items'], boxes, visible, enabled, report)
+        _edges(view['items'], boxes, index, enabled, report)
     result = dict(objects=len(view['items']), counts=dict(counts), issues=issues, truncated=sum(counts.values()) > limit)
     if view.get('skipped'):
         result['skipped'] = view['skipped']

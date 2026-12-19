@@ -10,6 +10,7 @@ from scene import SIDES
 def _box(obj, frame, kind):
     fmt = obj['style']
     return dict(id=obj['id'], kind=kind, **frame.box(obj['geometry']), text=obj.get('label', ''),
+                stack=obj.get('stack'), rotation=float(obj['geometry'].get('rotation', fmt.get('rotation', 0))),
                 runs=obj.get('runs', []), align=fmt.get('align', 'center'), fontSize=float(fmt.get('fontSize', 0))*frame.sy,
                 fontFamily=fmt.get('fontFamily'), bold=fmt.get('bold', False), parent=obj.get('parent'))
 
@@ -17,6 +18,8 @@ def _box(obj, frame, kind):
 def _line(obj, frame):
     geo = obj['geometry']
     result = dict(id=obj['id'], kind='line', parent=obj.get('parent'))
+    if obj.get('route'):
+        result.update(route=obj['route'], frame=frame)
     for terminal, key, n in [('source', 'from', '1'), ('target', 'to', '2')]:
         if terminal in obj:
             result[key] = obj[terminal]
@@ -29,24 +32,23 @@ def _line(obj, frame):
     return result
 
 
-def _pptx(path, slide):
-    from pptx_edit import _presentation, _read, _slide_path, _shapes, _describe, _points, group_frames
+def pptx_view(shapes, size):
+    import pptx_read as pptx
+    from pptx_format import table_cells
     from pptx_routes import binding
 
-    with _presentation(path) as (deck, paths, size):
-        shapes = _shapes(_read(deck, _slide_path(paths, slide)))
     if size is None:
         raise ValueError('missing slide dimensions')
-    frames, items, skipped = group_frames(shapes), [], []
+    frames, items, skipped = pptx.group_frames(shapes), [], []
     for ident, (el, parent, name) in shapes.items():
-        obj = _describe(ident, el, parent, name)
+        obj = pptx.describe(ident, el, parent, name)
         geo, kind = obj['geometry'], obj['kind']
         if parent not in frames or not all(k in geo for k in 'xywh'):
             skipped.append(ident)
             continue
         frame = frames[parent]
         if kind == 'line':
-            for key, point in (_points(el) or {}).items():
+            for key, point in (pptx.points(el) or {}).items():
                 geo[key+'Point'] = point
         if 'sourcePoint' in geo:
             line = _line(obj, frame)
@@ -56,16 +58,18 @@ def _pptx(path, slide):
                     line[key+'Side'] = meta.get(end+'Side')
             items.append(line)
         else:
-            items.append(_box(obj, frame, 'freeform' if kind == 'line' else kind))
+            box = _box(obj, frame, 'freeform' if kind == 'line' else kind)
+            if kind == 'table':
+                box['cells'] = list(table_cells(pptx.get_table(el), frame))
+            items.append(box)
     return dict(width=int(size.get('cx'))/9525, height=int(size.get('cy'))/9525, items=items, skipped=skipped)
 
 
-def _drawio(path, page):
-    from drawio_edit import _read_page, _cells, _describe
+def drawio_view(cells, model, *, include_data=False):
+    import drawio_read as drawio
+    from drawio_data import linked_entries
 
-    _, model, _, pages, selected = _read_page(path, page)
-    cells = _cells(model)
-    objects = {k: _describe(k, *v) for k, v in cells.items()}
+    objects = {k: drawio.describe(k, *v) for k, v in cells.items()}
     frames = {}
 
     def frame(key):
@@ -91,8 +95,10 @@ def _drawio(path, page):
             target = items.get(line.get(key))
             if not target:
                 continue
-            for axis, dim in [('x', 'w'), ('y', 'h')]:
-                factor = float(obj['style'].get(prefix+axis.upper(), 0.5))
+            port = tuple(float(obj['style'].get(prefix+axis, 0.5)) for axis in 'XY')
+            if port in SIDES.values():
+                line[key+'Side'] = next(side for side, xy in SIDES.items() if xy == port)
+            for axis, dim, factor in zip('xy', 'wh', port):
                 line[axis+n] = target[axis]+factor*target[dim]
         if 'x1' in line and 'x2' in line:
             items[ident] = line
@@ -100,15 +106,36 @@ def _drawio(path, page):
             skipped.append(ident)
     scale = float(model.get('pageScale', 1))
     return dict(width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
-                page_index=pages.index(selected), items=list(items.values()), skipped=skipped)
+                data=list(linked_entries(objects.values())) if include_data else [],
+                items=list(items.values()), skipped=skipped)
 
 
-def document_view(source, *, slide=1, page=None):
+def read_slide(path, slide, *, include_data=False):
+    import pptx_read as pptx
+    from pptx_data import linked_entries
+    with pptx.presentation(path) as (deck, paths, size):
+        part = pptx.slide_path(paths, slide)
+        shapes = pptx.index_shapes(pptx.read_part(deck, part))
+        view = pptx_view(shapes, size)
+        if include_data:
+            view['data'] = list(linked_entries(deck, part, shapes))
+        return view
+
+
+def read_page(path, page, *, include_data=False):
+    import drawio_read as drawio
+    _, model, _, pages, selected = drawio.read_page(path, page)
+    view = drawio_view(drawio.cells(model), model, include_data=include_data)
+    view['page_index'] = pages.index(selected)
+    return view
+
+
+def document_view(source, *, slide=1, page=None, include_data=False):
     path = Path(source).expanduser().resolve()
     if path.suffix.lower() == '.pptx' and page is None:
-        return _pptx(path, slide)
+        return read_slide(path, slide, include_data=include_data)
     if path.suffix.lower() == '.drawio' and slide == 1:
-        return _drawio(path, page)
+        return read_page(path, page, include_data=include_data)
     if path.suffix.lower() == '.svg' and slide == 1 and page is None:
         from svg_import import scene_from_svg
         from scene import normalize

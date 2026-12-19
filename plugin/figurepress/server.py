@@ -23,7 +23,11 @@ SELECT = {'ids': IDS, 'query': {'type': 'string', 'description': 'Case-insensiti
 POINT = {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2}
 RUN = schema({'text': {'type': 'string'}, 'italic': {'type': 'boolean'}, 'script': {'enum': ['sub', 'super']}}, ['text'])
 LABEL = {'label': {'type': 'string'}, 'runs': {'type': 'array', 'items': RUN, 'minItems': 1}}
-SHAPE = {'id': {'type': 'string'}, **LABEL, **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')}}
+DATA = schema({'index': {'type': 'integer', 'minimum': 1}, 'label': {'type': 'string'},
+               'value': {'type': 'number', 'minimum': 0}}, ['index'])
+SHAPE = {'data': {'type': 'array', 'items': DATA, 'minItems': 1,
+                  'description': 'Update a linked dataset by 1-based row index on this page.'},
+         'id': {'type': 'string'}, **LABEL, **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')}}
 CHANGE = schema({**SHAPE, 'page': PAGE,
                  'sourcePoint': POINT, 'targetPoint': POINT, 'control': POINT,
                  'via': {'type': 'array', 'items': POINT, 'description': 'Bends in order. An empty list clears the route.'},
@@ -36,7 +40,7 @@ PPTX_CHANGE = schema({**SHAPE, 'slide': SLIDE, 'cells': {'type': 'array', 'items
                       'source': {'type': ['string', 'null']}, 'target': {'type': ['string', 'null']}}, ['id'])
 TOOLS = [
     {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
-     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px.'},
+     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px and named datasets shared by tables, charts and labels.'},
                             'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'output'])},
@@ -50,7 +54,7 @@ TOOLS = [
      'inputSchema': schema({'source': PATH, 'output': PATH, 'slide': SLIDE,
                             'infer_routes': {'type': 'boolean', 'description': 'Bind matching legacy freeform endpoints on edited slides.'},
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
-    {'name': 'validate_figure', 'description': 'Report layout, text fit, font and connector issues without writing files. Supply scene, scene_path or a native document source.',
+    {'name': 'validate_figure', 'description': 'Report layout, linked data, text fit, font and connector issues without writing files. Supply scene, scene_path or a native document source.',
      'inputSchema': schema({'scene': {'type': 'object'}, 'scene_path': PATH, 'source': PATH, 'slide': SLIDE,
                             'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',

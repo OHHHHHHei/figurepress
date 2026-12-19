@@ -117,6 +117,24 @@ def _font_style(props):
     return result
 
 
+def _runs(para):
+    for run in para:
+        kind = tag(run)
+        if kind == 'br':
+            yield None, '\n'
+        elif kind in ('r', 'fld'):
+            text = child(run, 't')
+            if text is not None and text.text:
+                yield run, text.text
+
+
+def plain_text(body):
+    """Use the same text semantics as read_text without resolving any formatting."""
+    if body is None:
+        return ''
+    return '\n'.join(''.join(text for _, text in _runs(p)) for p in body if tag(p) == 'p')
+
+
 def read_text(body):
     """Read ordinary runs and fields without interpreting the slide's theme or master."""
     if body is None:
@@ -131,19 +149,15 @@ def read_text(body):
             align = props.get('algn')
             style.setdefault('align', next((k for k, v in _ALIGN.items() if v == align), align))
         text = []
-        for run in para:
-            if tag(run) == 'br':
-                text.append('\n')
+        for run, value in _runs(para):
+            text.append(value)
+            if run is None:
                 continue
-            t = child(run, 't')
-            if tag(run) not in ('r', 'fld') or t is None or not t.text:
-                continue
-            text.append(t.text)
             font = child(run, 'rPr')
             fmt = {**defaults, **_font_style(font)}
             if not runs:
                 style.update(fmt)
-            part = {'text': t.text, 'italic': fmt.get('italic', False)}
+            part = {'text': value, 'italic': fmt.get('italic', False)}
             baseline = float(font.get('baseline', '0').rstrip('%')) if font is not None else 0
             if baseline:
                 part['script'] = 'super' if baseline > 0 else 'sub'
@@ -230,3 +244,30 @@ def set_text(body, change, style):
                 _set_font(ensure(run, 'rPr', {'t', 'pPr'}), style)
             elif tag(run) == 'endParaRPr':
                 _set_font(run, style)
+
+
+def table_cells(table, frame):
+    """Expose actual cell dimensions and text metrics to the layout checks."""
+    grid = child(table, 'tblGrid')
+    if grid is None:
+        return
+    widths = [int(col.get('w', 0)) for col in grid if tag(col) == 'gridCol']
+    rows = [row for row in table if tag(row) == 'tr']
+    heights = [int(row.get('h', 0)) for row in rows]
+    for r, row in enumerate(rows):
+        for c, cell in enumerate(tc for tc in row if tag(tc) == 'tc'):
+            if cell.get('hMerge') in ('1', 'true') or cell.get('vMerge') in ('1', 'true'):
+                continue
+            props = child(cell, 'tcPr')
+            margins = props.attrib if props is not None else {}
+            w = sum(widths[c:c+int(cell.get('gridSpan', 1))])
+            h = sum(heights[r:r+int(cell.get('rowSpan', 1))])
+            if not w or not h:
+                continue
+            w -= sum(int(margins.get(k, 91440)) for k in ('marL', 'marR'))
+            h -= sum(int(margins.get(k, 45720)) for k in ('marT', 'marB'))
+            content, style = read_text(child(cell, 'txBody'))
+            yield dict(row=r+1, column=c+1, w=w*frame.sx/9525, h=h*frame.sy/9525,
+                       text=content['label'], runs=content.get('runs', []),
+                       fontSize=style.get('fontSize', 0)*frame.sy, fontFamily=style.get('fontFamily'),
+                       bold=style.get('bold', False))

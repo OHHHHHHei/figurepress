@@ -15,7 +15,7 @@ NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
 PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', SPACE}
 GEOMETRY = {
     'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'},
-    'g': {'transform', 'data-figurepress-kind', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side'},
+    'g': {'transform', 'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side'},
     'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background'}, 'circle': {'cx', 'cy', 'r'},
     'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y', 'data-figurepress-runs'},
     'line': {'x1', 'y1', 'x2', 'y2', 'marker-end', 'stroke-dasharray'},
@@ -355,6 +355,8 @@ def scene_from_svg(path) -> dict:
                 walk(child, style, dx, dy)
             if tag == 'g' and ('data-figurepress-kind' in el.attrib or (legacy and el.get('id', '').startswith('n-'))):
                 item = _restore_group(el, items[start:], scale)
+                if item and el.get('data-stack'):
+                    item['stack'] = el.get('data-stack')
                 if item:
                     used.difference_update(p['id'] for p in items[start:])
                     del items[start:]
