@@ -75,17 +75,25 @@ def _line_style(item, *, arrow=False, tag='a:ln'):
     return f'<{tag} w="{_emu(item["strokeWidth"])}">{_fill(item["stroke"])}{dash}{tip}</{tag}>'
 
 
+def _font_size(px):
+    size = round(px * 75)  # OOXML uses hundredths of a point.
+    if not 100 <= size <= 400000:
+        raise ValueError('PPTX fontSize must represent 1 to 4000 points (4/3 to 5333.33 px)')
+    return size
+
+
+_BASELINES = {'super': 30000, 'sub': -25000}
+
+
 def _font(item, tag='a:rPr', run=None):
     family = escape(item['fontFamily'])
     face = ''.join(f'<a:{script} typeface="{family}"/>' for script in ('latin', 'ea', 'cs'))
-    size = round(item['fontSize'] * 75)  # OOXML uses hundredths of a point.
-    if not 100 <= size <= 400000:
-        raise ValueError('PPTX fontSize must represent 1 to 4000 points (4/3 to 5333.33 px)')
+    size = _font_size(item['fontSize'])
     italic = item.get('italic') if run is None else run['italic']
     attrs = ' i="1"' if italic else ''
     if run is not None and 'script' in run:
         # DrawingML applies its own script-size reduction when baseline is set.
-        baseline = 30000 if run['script'] == 'super' else -25000
+        baseline = _BASELINES[run['script']]
         attrs += f' baseline="{baseline}"'
     return f'<{tag} sz="{size}" b="{int(item["bold"])}"{attrs}>{_fill(item["textColor"])}{face}</{tag}>'
 

@@ -55,6 +55,12 @@ def render_figure(scene, output, formats=None, base_dir=None):
         raise ValueError('output must be a file stem')
     stem = Path(output).expanduser().resolve()
     scene = normalize(scene, base_dir)
+    destinations = {fmt: stem.parent / (stem.name + '.' + fmt) for fmt in formats}
+    sources = {item['src'] for item in scene['items'] if item['kind'] == 'image'}
+    if sources:
+        for dest in destinations.values():
+            if dest.resolve() in sources or (dest.exists() and any(dest.samefile(src) for src in sources)):
+                raise ValueError(f'{dest} would replace a source image; choose a different output stem')
     outside = _outside_canvas(scene)
     # Finish format-specific validation and serialization before writing the first file.
     documents = {fmt: _VECTOR_WRITERS[fmt](scene) for fmt in dict.fromkeys(formats) if fmt in _VECTOR_WRITERS}
@@ -69,7 +75,7 @@ def render_figure(scene, output, formats=None, base_dir=None):
     stem.parent.mkdir(parents=True, exist_ok=True)
     files = {}
     for fmt, data in documents.items():
-        dest = stem.parent / (stem.name + '.' + fmt)
+        dest = destinations[fmt]
         dest.write_bytes(data)
         files[fmt] = str(dest)
     result = {'files': files, 'objects': len(scene['items']), 'kinds': dict(Counter(i['kind'] for i in scene['items'])),

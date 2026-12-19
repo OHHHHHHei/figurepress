@@ -16,6 +16,28 @@
 
 每个对象需要唯一字符串 `id` 和 `kind`。矩形类对象均用 `x`、`y`、`w`、`h` 定位。可选的 `defaults` 提供公共样式，每个对象可以覆盖 `fill`、`stroke`、`strokeWidth`、`textColor`、`fontFamily`、`fontSize`、`bold`、`italic`、`align`。颜色写作 `#RRGGBB`，背景和文字需要实色，填充与描边也可用 `none`。`align` 接收 `left`、`center` 或 `right`。显式换行用 `\n`。
 
+## 简写和自动排版
+
+同一场景可以混用简写与普通对象。简写在导出前展开，每个图元都能独立编辑。以下四项可放入 760 × 280 的场景。
+
+```json
+[
+  {"kind":"pipeline","id":"p","x":20,"y":20,"gap":40,"nodes":["Input","Encoder","Output"]},
+  {"kind":"matrix","id":"m","x":30,"y":120,"rows":3,"columns":4,"gapY":3,"fills":["#EAF1F5","#D4E3EB","#B7D0DF","#8FAABC"]},
+  {"kind":"graph","id":"g","x":180,"y":120,"nodes":["A","B","C"],"edges":[[1,2],[2,3],{"from":1,"to":3,"control":[272,225]}]},
+  {"kind":"distribution","id":"d","x":460,"y":120,"w":80,"h":50,"values":[2,5,1]}
+]
+```
+
+- `pipeline` 按顺序连线。`graph` 用 `edges` 指定连接，两端可以是从 1 起的序号或节点 ID。`nodes` 接收文字或含 `id`、`kind`、`runs`、尺寸、坐标或样式的对象。节点默认 ID 为 `p-1` 等，箭头为 `p-edge-1` 等。可以从外部绑定这些 ID。
+- `direction` 为 `horizontal`（默认）或 `vertical`。按节点实际尺寸居中对齐，`gap` 默认 32。父项的 `shape`、`w`、`h` 指定节点形状和尺寸，流程默认 120 × 40 圆角矩形，图默认 40 × 40 椭圆。`edgeStyle` 可设 `stroke`、`strokeWidth`、`dashed`、`arrow`。
+- `matrix` 的 `w`、`h` 是单格尺寸，默认 16 × 16。`rows` 默认 1，`columns` 必填。`gapX`、`gapY` 默认 0。单格 ID 如 `m-1-2`（第一行第二列）。
+- `distribution` 按非负数值的比例画无标签柱条，最高柱占满指定高度，零值保留空位。`w`、`h` 是总尺寸，`gap` 默认 4。柱条 ID 如 `d-bar-2`。矩阵与分布图均可传单色或每列一色的 `fills`。
+- `group` 把 `items` 的局部坐标平移到 `x,y`。`repeat` 再按 `count` 复制，`dx,dy` 是每次偏移。组内的 ID 和引用自动加前缀，如 `groupId-p-1` 或 `repeatId-2-p-1`。组内连线使用局部 ID，跨组连线在组外用完整 ID。两者都是布局简写，导出后图元独立。
+- 场景顶层可设 `"snap": 2`。自由线端在 2 像素内仅匹配一个矩形、圆角矩形、椭圆或菱形的边中点时，自动绑定它。默认关闭。已有 ID 绑定优先。
+
+## 普通对象
+
 | `kind` | 必要内容及含义 |
 |---|---|
 | `rect`、`roundRect`、`ellipse`、`diamond`、`text` | 可直接设置 `text`。嵌在形状里的标签随节点移动，单独的 `text` 有自己的文字框。 |
@@ -32,6 +54,6 @@
  "runs":[{"text":"ℒ","italic":true},{"text":"rec","script":"sub"}]}
 ```
 
-场景文件里的图片路径相对于该 JSON 文件。MCP 内联 `scene` 的图片路径相对于 `output` 的父目录。文字、形状或连接故意越界时仍可导出，对象 ID 会出现在返回的 `outside_canvas` 中。
+输出文件与图中引用的素材重名时，会在写入前提示更换前缀。场景文件里的图片路径相对于该 JSON 文件。MCP 内联 `scene` 的图片路径相对于 `output` 的父目录。文字、形状或连接故意越界时仍可导出，对象 ID 会出现在返回的 `outside_canvas` 中。
 
 draw.io 中，通过 `from`、`to` 绑定的直线、折线和曲线都会跟随节点。PPTX 的直线使用原生连接线，带 `via` 或 `control` 的路径导出为可编辑的自由曲线以保留折点与弧度。在幻灯片内移动节点后，需要同步调整这些自由曲线的端点。

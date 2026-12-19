@@ -4,46 +4,19 @@ import math
 import re
 from pathlib import Path
 
-from xml_text import INVALID_XML_CHARS, normalize_newlines
+from fields import STYLE, _fields, _list, _number, _point, _size, _text
+from layout import expand
 
 
 BOXES = {'rect', 'roundRect', 'ellipse', 'diamond', 'text', 'table', 'chart', 'image'}
 KINDS = BOXES | {'line', 'polyline'}
 SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1)}
-STYLE = {'fill', 'stroke', 'strokeWidth', 'textColor', 'fontSize', 'fontFamily', 'bold', 'italic', 'align'}
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
     'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed'},
     'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
-
-
-def _fields(obj, allowed, where):
-    if not isinstance(obj, dict):
-        raise ValueError(f'{where} must be an object')
-    extra = obj.keys() - allowed
-    if extra:
-        raise ValueError(f'{where}: unknown field(s) {", ".join(sorted(extra))}')
-
-
-def _text(value, label):
-    if not isinstance(value, str) or INVALID_XML_CHARS.search(value):
-        raise ValueError(f'{label} must be text containing valid XML characters')
-    return normalize_newlines(value)
-
-
-def _number(value, label):
-    if type(value) not in (int, float) or not math.isfinite(value):
-        raise ValueError(f'{label} must be a finite number')
-    return value
-
-
-def _size(value, label):
-    value = _number(value, label)
-    if value <= 0:
-        raise ValueError(f'{label} must be positive')
-    return value
 
 
 def _bool(value, label):
@@ -79,12 +52,6 @@ def _style(obj, kind):
             'textColor': _color(obj.get('textColor', '#172B3A'), 'textColor', False)}
 
 
-def _list(value, label):
-    if not isinstance(value, list) or not value:
-        raise ValueError(f'{label} must be a nonempty array')
-    return value
-
-
 def _text_runs(raw, italic):
     runs = []
     for run in _list(raw, 'runs'):
@@ -104,12 +71,6 @@ def _text_runs(raw, italic):
 def port_position(item, side):
     fx, fy = SIDES[side]
     return item['x'] + fx*item['w'], item['y'] + fy*item['h']
-
-
-def _point(value, label):
-    if not isinstance(value, list) or len(value) != 2:
-        raise ValueError(f'{label} must be an [x,y] pair')
-    return [_number(value[0], label + ' x'), _number(value[1], label + ' y')]
 
 
 def line_points(line):
@@ -195,10 +156,38 @@ def _item(raw, defaults, base_dir):
             mime = 'image/jpeg'
         else:
             raise ValueError('src must point to a PNG or JPEG image')
-        item.update(data=data, mime=mime)
+        item.update(data=data, mime=mime, src=path.resolve())
     if 'dashed' in raw:
         item['dashed'] = _bool(raw['dashed'], 'dashed')
     return item
+
+
+def attach_ports(items, tolerance=0.5):
+    # Index only cardinal ports. Ambiguous overlaps and near-misses remain coordinate-based.
+    ports = {}
+
+    def bucket(v):
+        return math.floor(v / tolerance)
+
+    for item in items:
+        if item['kind'] not in ('rect', 'roundRect', 'ellipse', 'diamond'):
+            continue
+        for side in SIDES:
+            px, py = port_position(item, side)
+            ports.setdefault((bucket(px), bucket(py)), []).append((px, py, item['id'], side))
+    for edge in items:
+        if edge['kind'] != 'line':
+            continue
+        for key, suffix in (('from', '1'), ('to', '2')):
+            if key in edge:
+                continue
+            x, y = edge['x' + suffix], edge['y' + suffix]
+            bx, by = bucket(x), bucket(y)
+            matches = [(ident, side) for dx in (-1, 0, 1) for dy in (-1, 0, 1)
+                       for px, py, ident, side in ports.get((bx+dx, by+dy), ()) if math.hypot(x-px, y-py) <= tolerance]
+            if len(matches) == 1:
+                edge[key], edge[key + 'Side'] = matches[0]
+                del edge['x' + suffix], edge['y' + suffix]
 
 
 def _endpoints(line, objects):
@@ -230,7 +219,7 @@ def _endpoints(line, objects):
 
 
 def normalize(scene, base_dir=None):
-    _fields(scene, {'width', 'height', 'items', 'background', 'defaults'}, 'scene')
+    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap'}, 'scene')
     width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
     background = _color(scene.get('background', '#FFFFFF'), 'background', False)
     defaults = scene.get('defaults', {})
@@ -241,12 +230,15 @@ def normalize(scene, base_dir=None):
         if not isinstance(raw, dict):
             raise ValueError(f'items[{index}] must be an object')
         try:
-            item = _item(raw, defaults, base)
-            if item['id'] in objects:
-                raise ValueError(f'duplicate id {item["id"]!r}')
+            for primitive in expand(raw):
+                item = _item(primitive, defaults, base)
+                if item['id'] in objects:
+                    raise ValueError(f'duplicate id {item["id"]!r}')
+                objects[item['id']] = item
         except ValueError as exc:
             raise ValueError(f'items[{index}] ({raw.get("id", "?")}): {exc}') from exc
-        objects[item['id']] = item
+    if 'snap' in scene:
+        attach_ports(objects.values(), _size(scene['snap'], 'snap'))
     for item in objects.values():
         if item['kind'] == 'line':
             _endpoints(item, objects)

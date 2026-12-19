@@ -1,0 +1,44 @@
+# 修改已有的 PowerPoint 文件
+
+用 `inspect_pptx` 读取已有的 `.pptx`。先查看目标页，结合形状名称、文字和位置选出 ID。ID 是当前页的原生编号字符串，其他页可以出现相同编号。用 `edit_pptx` 一次提交同页改动。默认另存副本，用户明确要求覆盖时才让输入输出同路径。
+
+## 读取
+
+```json
+{"source":"/work/method.pptx","slide":2,"ids":["4","7"]}
+```
+
+- `slide` 按演示文稿中的显示顺序从 1 开始，默认第 1 页。省略 `ids` 返回整页。结果含 `slide_count`、页面尺寸和 `shapes`。
+- 每项有 `id`、`name`、`kind`、`parent`、`geometry`、`style`。文本还可有 `label` 和 `runs`，表格有 `rows`。连接线的 `source` 和 `target` 是相连形状的 ID，对应的 `sourceSite` 和 `targetSite` 是原生连接点编号。
+- 位置、尺寸、字号和线宽以 96 dpi 像素表示。组内对象使用父组局部坐标。仅返回直接设置的样式，文本样式取首个文字片段，主题色显示为 `theme:名称`。母版继承的位置和样式可能没有值。
+
+## 批量编辑
+
+```json
+{
+  "source":"/work/method.pptx",
+  "output":"/work/method-revised.pptx",
+  "slide":2,
+  "changes":[
+    {"id":"4","x":68,"style":{"fill":"#D0F3ED","fontFamily":"Times New Roman"}},
+    {"id":"7","style":{"stroke":"#627083","strokeWidth":2.5}},
+    {"id":"9","runs":[{"text":"P","italic":true},{"text":"base","script":"sub"}]},
+    {"id":"12","cells":[{"row":1,"column":2,"label":"Score","style":{"bold":true}}]}
+  ]
+}
+```
+
+- `x`、`y`、`w`、`h` 设置绝对数值。右移 20 像素时，把读取的 `x` 加 20 后提交。移动整个分组用组 ID。对继承母版位置的占位符，修改位置时提供完整的四个数值。
+- `label` 替换整个文本，可含换行，沿用各段开头的字体样式。单行公式用 `runs` 保留各段的 `italic` 和 `script`（`sub` 或 `super`）。只改样式时省略这两项。原生 Office 公式和自动字段不能直接用普通文本替换。
+- `style` 可设 `fill`、`stroke`、`strokeWidth`、`dashed`、`arrow`、`textColor`、`fontFamily`、`fontSize`、`bold`、`italic`、`align`。颜色用 `#RRGGBB`，描边和填充可设 `none`。对齐为 `left`、`center` 或 `right`。用一次调用传入多个对象的修改即可统一字体或箭头颜色。
+- 同一组内的原生直线连接器会随节点移动。用 `source` 或 `target` 绑定同组内未旋转的基本形状，设为 `null` 解除绑定。返回的 `adjusted_connectors` 列出随节点位置调整的连接线。曲线和折线自由形状可改位置、大小、描边，不能自动跟随节点。
+- 表格 `cells` 的行列从 1 开始。支持 `label`、`runs`、文字样式及背景色。合并区域访问左上角单元格。表格整体可设置文字样式。图表和图片可移动、缩放，保留嵌入数据。SmartArt、动画和图表工作簿内容不在编辑范围内。
+- 一次只改一页。多页修改时，将上一步的副本作为下一步的输入。在副本上用 `inspect_pptx` 加 `ids` 复查改动。
+
+## 命令行
+
+```sh
+python3 plugin/figurepress/cli.py inspect-pptx examples/rainfall.pptx --slide 1 --ids 4 7
+printf '%s\n' '[{"id":"4","x":68},{"id":"7","style":{"stroke":"#627083"}}]' > changes.json
+python3 plugin/figurepress/cli.py edit-pptx examples/rainfall.pptx --slide 1 --changes changes.json --output out/edited.pptx
+```
