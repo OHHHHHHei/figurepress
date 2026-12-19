@@ -6,6 +6,7 @@ from urllib.parse import quote
 from zlib import compressobj
 
 
+from groups import tree
 from scene import SIDES, line_points
 
 
@@ -176,15 +177,21 @@ def drawio_bytes(scene: dict) -> bytes:
     chunks = [f'<mxfile host="FigurePress"><diagram id="page" name="Figure"><mxGraphModel page="1" pageScale="1" '
               f'pageWidth="{width}" pageHeight="{height}" background="{_attr(scene["background"])}" grid="0">'
               '<root><mxCell id="0"/><mxCell id="1" parent="0"/>']
-    for item in scene["items"]:
+    def write(item, parent):
         cell_id = _id(item)
-        if item["kind"] in ("table", "chart"):
-            chunks.append(_mx_vertex(cell_id, "1", "group;", _box(item)))
-            for part, child in _parts(item):
-                # The part name is delimited before the user id, so child and scene ids cannot collide.
-                chunks.append(_mx_item(child, f'p-{part}-{item["id"]}', cell_id))
+        if item['kind'] == 'group':
+            chunks.append(_mx_vertex(cell_id, parent, "group;", _box(item)))
+            for member in item['children']:
+                write(member, cell_id)
+        elif item['kind'] in ('chart', 'table'):
+            chunks.append(_mx_vertex(cell_id, parent, "group;", _box(item)))
+            for part, member in _parts(item):
+                chunks.append(_mx_item(member, f'p-{part}-{item["id"]}', cell_id))
         else:
-            chunks.append(_mx_item(item, cell_id, "1"))
+            chunks.append(_mx_item(item, cell_id, parent))
+
+    for item in tree(scene['items']):
+        write(item, "1")
     chunks.append('</root></mxGraphModel></diagram></mxfile>')
     return "".join(chunks).encode("utf-8")
 

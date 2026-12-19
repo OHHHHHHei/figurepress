@@ -89,6 +89,13 @@ class SlideEditTest(unittest.TestCase):
         self.assertEqual(first['shapes'][0]['parent'], '9')
         self.assertEqual(first['shapes'][0]['label'], 'First')
         self.assertEqual(inspect_pptx(self.output, slide=2)['shapes'][0]['label'], 'Second')
+        result = edit_pptx(self.output, self.output, [
+            {'id': '2', 'label': 'One'}, {'slide': 2, 'id': '2', 'label': 'Two'}])
+        self.assertEqual([r['slide'] for r in result['slides']], [1, 2])
+        self.assertEqual([inspect_pptx(self.output, n, ['2'])['shapes'][0]['label'] for n in (1, 2)], ['One', 'Two'])
+        with self.assertRaises(ValueError):
+            edit_pptx(self.output, self.output, [{'id': '2', 'label': 'Rejected'}, {'slide': 3, 'id': '2', 'x': 4}])
+        self.assertEqual(inspect_pptx(self.output, ids=['2'])['shapes'][0]['label'], 'One')
 
     def test_failed_batch_leaves_original_unchanged(self):
         for invalid in [{'id': '2', 'w': -1}, {'id': 'missing', 'label': 'A'}, {'id': '4', 'source': 'bad'},

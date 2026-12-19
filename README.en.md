@@ -2,11 +2,15 @@
 
 [简体中文](README.md) · [MIT License](LICENSE)
 
-FigurePress is a scientific illustration plugin for Codex, Antigravity, and Claude Code, with a command-line interface. It turns research workflows, scene descriptions, and supported SVG references into editable draw.io diagrams and slides for PowerPoint or WPS. It also exports SVG, vector PDF, and PNG. It lays out and connects ordered nodes and creates matrices, distributions, and repeated structures from compact descriptions. Text, shapes, tables, and charts remain editable. Formula labels support italics, subscripts, and superscripts. Attached arrows follow their nodes in draw.io. In PPTX, attached straight connectors follow their nodes, and you can edit the points of curved or bent paths. Inspect and batch-edit text, positions, styles, and connections on a selected slide or draw.io page. You can also edit individual PowerPoint table cells.
+FigurePress is a scientific illustration plugin for Codex, Antigravity, and Claude Code, with a command-line interface. It turns workflows, scene descriptions, and supported SVG references into editable draw.io and PowerPoint/WPS files. It also exports SVG, vector PDF, and PNG.
 
-FigurePress creates and edits PPTX and draw.io files directly on disk without launching desktop applications. Exporting a saved draw.io or PPTX document to PDF with its print layout uses draw.io Desktop or LibreOffice, respectively.
+Lay out branches and joins, route around obstacles, and keep related objects in native groups. Compact components draw neural networks, feature maps, and scaled dot-product attention. A read-only check flags potential text overflow, overlaps, and paths through nodes.
 
-[Rainfall example (draw.io)](examples/rainfall.drawio) · [Vector PDF](output/pdf/rainfall.pdf)
+Search existing PPTX or draw.io files by text, edit multiple pages in one batch, and preview a selected area. When you move a node with FigurePress, the plugin adjusts attached straight lines and curved or bent paths that carry FigurePress connection metadata. If you drag nodes directly in PowerPoint, adjust freeform paths manually.
+
+Creation and editing run without desktop applications. Native previews and print-layout PDF exports use draw.io Desktop for diagrams and LibreOffice for slides.
+
+[Research components](examples/components.json) · [Rainfall example](examples/rainfall.drawio) · [Vector PDF](output/pdf/rainfall.pdf)
 
 ## Usage
 
@@ -36,6 +40,6 @@ With all three client CLIs installed, run the following command to install or up
 python3 scripts/package_plugins.py --install
 ```
 
-[Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
+[Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
 
 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) served as a feature reference. FigurePress implements drawing and export independently.

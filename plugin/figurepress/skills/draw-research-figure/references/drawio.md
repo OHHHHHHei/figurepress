@@ -1,6 +1,6 @@
 # Edit an existing draw.io diagram
 
-Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selected cells only. The result gives the page names and the selected page's editable cells. `page` defaults to the first page and also accepts an exact page name. Match the label, parent group and adjacent edge IDs to identify the intended cells. Pass those IDs to `edit_drawio` in one batch.
+Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selected cells only. The result gives the page names and the selected page's editable cells. `page` defaults to the first page and also accepts an exact page name. Match the label, parent group and adjacent edge IDs to identify the intended cells. Pass those IDs to `edit_drawio` in one batch. Each change can set `page` to override the default. The document is saved once after all edits succeed. Search by `query`, request selected `fields`, or use `compact:true` for a short index.
 
 ```json
 {

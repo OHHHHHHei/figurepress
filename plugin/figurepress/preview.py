@@ -51,12 +51,17 @@ def _slides_pdf(source, tmp):
     return pdf
 
 
-def _slide(source, png, width, tmp):
+def _slide(source, png, width, tmp, index=0, crop=None):
     poppler = _program(("pdftoppm",))
     if not poppler:
         raise RuntimeError("PPTX previews require Poppler. Put pdftoppm on PATH.")
     pdf = _slides_pdf(source, tmp)
-    _run([poppler, "-f", "1", "-l", "1", "-scale-to-x", str(width), "-scale-to-y", "-1", "-singlefile", "-png",
+    page = str(index+1)
+    options = []
+    if crop:
+        x, y, right, bottom = crop
+        options = ["-x", str(x), "-y", str(y), "-W", str(right-x), "-H", str(bottom-y)]
+    _run([poppler, "-f", page, "-l", page, "-scale-to-x", str(width), "-scale-to-y", "-1", *options, "-singlefile", "-png",
           str(pdf), str(png.with_suffix(""))], "Poppler", png)
     return "LibreOffice + Poppler"
 
@@ -69,7 +74,18 @@ def _drawio_export(source, output, options, tmp):
           *options, "--output", str(output), str(source)], "draw.io Desktop", output)
 
 
-def _diagram(source, png, width, tmp):
+def _diagram(source, png, width, tmp, index=0):
+    if index:
+        # draw.io Desktop changed --page-index from zero-based to one-based. Export one page explicitly.
+        from xml.etree import ElementTree as ET
+        from xml_text import parse_xml, tag
+        doc = parse_xml(source.read_bytes())
+        pages = [n for n in doc if tag(n) == 'diagram']
+        for n, page in enumerate(pages):
+            if n != index:
+                doc.remove(page)
+        source = tmp / 'selected.drawio'
+        source.write_bytes(ET.tostring(doc, encoding='utf-8'))
     _drawio_export(source, png, ["--size", "page", "--width", str(width)], tmp)
     return "draw.io Desktop"
 
@@ -87,21 +103,41 @@ def _svg(source, png, width, tmp):
     return name
 
 
-def render_preview(source, output, width=1600) -> dict:
-    """Render the first slide/page as a PNG, returning the actual pixel dimensions."""
+def render_preview(source, output, width=1600, *, slide=1, page=None, region=None, ids=None, padding=None) -> dict:
+    """Render a native page at the requested width, optionally cropping in page coordinates."""
     if type(width) is not int or width < 1:
         raise ValueError("preview width must be a positive integer in pixels")
     source = Path(source).expanduser().resolve(strict=True)
     target = Path(output).expanduser().resolve()
-    renderers = {".pptx": _slide, ".drawio": _diagram, ".svg": _svg}
-    render = renderers.get(source.suffix.lower())
-    if not render or target.suffix.lower() != ".png":
+    kind = source.suffix.lower()
+    if kind not in ('.pptx', '.drawio', '.svg') or target.suffix.lower() != ".png":
         raise ValueError("render a .pptx, .drawio, or .svg source to a .png destination")
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(prefix=".figurepress-", dir=target.parent) as folder:
         tmp = Path(folder)
         png = tmp / "preview.png"
-        renderer = render(source, png, width, tmp)
+        index, crop = 0, None
+        if slide != 1 or page is not None or ids is not None or region is not None:
+            from document_view import document_view, crop_area
+            from math import floor, ceil
+            view = document_view(source, slide=slide, page=page)
+            index = view.get('page_index', slide-1)
+            area = crop_area(view, region, ids, padding)
+            if area:
+                scale = width / view['width']
+                crop = tuple(fn(v*scale) for fn, v in zip((floor, floor, ceil, ceil), area))
+        if kind == '.pptx':
+            renderer = _slide(source, png, width, tmp, index, crop)
+        else:
+            renderer = _diagram(source, png, width, tmp, index) if kind == '.drawio' else _svg(source, png, width, tmp)
+            if crop:
+                try:
+                    from PIL import Image
+                except ImportError as exc:
+                    raise RuntimeError('Install Pillow for draw.io and SVG region previews') from exc
+                with Image.open(png) as img:
+                    clipped = img.crop(crop)
+                clipped.save(png)
         with png.open("rb") as file:
             header = file.read(24)
         if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
@@ -137,8 +173,13 @@ if __name__ == "__main__":
     parser.add_argument("source")
     parser.add_argument("--output", required=True)
     parser.add_argument("--width", type=int, default=1600)
+    parser.add_argument("--slide", type=int, default=1)
+    parser.add_argument("--page")
+    parser.add_argument("--region", nargs=4, type=float)
+    parser.add_argument("--ids", nargs="+")
+    parser.add_argument("--padding", type=float)
     args = parser.parse_args()
     try:
-        print(json.dumps(render_preview(args.source, args.output, args.width), ensure_ascii=False))
+        print(json.dumps(render_preview(**vars(args)), ensure_ascii=False))
     except (OSError, ValueError, RuntimeError) as exc:
         parser.exit(1, f"figurepress: {exc}\n")
