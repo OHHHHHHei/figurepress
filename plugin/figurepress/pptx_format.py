@@ -52,8 +52,8 @@ def _paint(parent, value):
         ET.SubElement(fill, 'a:srgbClr', val=value[1:])
 
 
-def paint_style(props):
-    line = child(props, 'ln')
+def paint_style(props, line_tag='ln'):
+    line = child(props, line_tag)
     style = {}
     for key, parent in (('fill', props), ('stroke', line)):
         color = _color(parent)

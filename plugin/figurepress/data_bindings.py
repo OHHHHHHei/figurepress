@@ -110,6 +110,15 @@ def updates_for(changes, links):
     return updates
 
 
+def count_errors(links):
+    """Every representation of a dataset on one page must declare the same size."""
+    counts = defaultdict(set)
+    for link in links.values():
+        counts[link['dataset']].add(link['count'])
+    return {ident: f"Inconsistent row counts for {link['dataset']}"
+            for ident, link in links.items() if len(counts[link['dataset']]) > 1}
+
+
 def disagreements(entries):
     """Compare numeric values by magnitude, not by display precision."""
     groups = defaultdict(list)

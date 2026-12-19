@@ -156,11 +156,15 @@ def _mx_polygon(item, cell_id, parent):
     xml += "".join(path) + '<close/></path><fillstroke/></foreground></shape>'
     compressor = compressobj(wbits=-15)
     stencil = b64encode(compressor.compress(quote(xml, safe="").encode()) + compressor.flush()).decode("ascii")
-    return _mx_vertex(cell_id, parent, f'shape=stencil({stencil});{_mx_paint(item)}', (x, y, w, h))
+    return _mx_vertex(cell_id, parent, f'shape=stencil({stencil});{_mx_paint(item)}{_mx_meta(item)}', (x, y, w, h))
 
 
 def _mx_meta(item):
     style = ''
+    if not item.get('part') and item['kind'] not in ('table', 'chart'):
+        style = 'fpId=' + quote(item['id'], safe='') + ';'
+    if item['kind'] == 'polyline':
+        style += 'fpKind=polyline;'
     if item.get('bus'):
         style += 'fpBus=' + quote(item['bus'], safe='') + ';'
     if item.get('stack'):
@@ -199,12 +203,14 @@ def drawio_bytes(scene: dict) -> bytes:
     def write(item, parent):
         cell_id = _id(item)
         if item['kind'] == 'group':
-            chunks.append(_mx_vertex(cell_id, parent, "group;", _box(item)))
+            chunks.append(_mx_vertex(cell_id, parent, "group;" + _mx_meta(item), _box(item)))
             for member in item['children']:
                 write(member, cell_id)
         elif item['kind'] in ('chart', 'table'):
-            chunks.append(_mx_vertex(cell_id, parent, "group;" + _mx_meta(item), _box(item)))
+            style = f'group;fpKind={item["kind"]};fpId={quote(item["id"], safe="")};' + _mx_meta(item)
+            chunks.append(_mx_vertex(cell_id, parent, style, _box(item)))
             for part, member in _parts(item):
+                member['part'] = part
                 link = member.pop('binding', None)
                 if link:
                     member['binding'] = {**link, 'part': part}

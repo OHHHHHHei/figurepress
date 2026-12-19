@@ -56,7 +56,7 @@ def render_figure(scene, output, formats=None, base_dir=None):
     stem = Path(output).expanduser().resolve()
     scene = normalize(scene, base_dir)
     destinations = {fmt: stem.parent / (stem.name + '.' + fmt) for fmt in formats}
-    sources = {item['src'] for item in scene['items'] if item['kind'] == 'image'}
+    sources = {item['src'] for item in scene['items'] if 'src' in item}
     if sources:
         for dest in destinations.values():
             if dest.resolve() in sources or (dest.exists() and any(dest.samefile(src) for src in sources)):

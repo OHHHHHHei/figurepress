@@ -3,7 +3,7 @@
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from data_bindings import key, parse_binding, updates_for
+from data_bindings import count_errors, key, parse_binding, updates_for
 from pptx_charts import chart_data
 from pptx_export import OBJECT_URI
 from pptx_format import plain_text, set_text
@@ -20,7 +20,8 @@ def metadata(el):
             continue
         obj = child(ext, 'object')
         attrs = {k: v for k, v in obj.items() if not k.startswith('xmlns')}
-        result = {'stack': attrs.pop('stack')} if 'stack' in attrs else {}
+        result = {key: attrs.pop(name) for name, key in
+                  [('stack', 'stack'), ('sceneId', 'scene_id'), ('sceneKind', 'scene_kind')] if name in attrs}
         if 'dataset' in attrs:
             for name in ('index', 'count'):
                 if name in attrs:
@@ -32,6 +33,11 @@ def metadata(el):
 
 def bind(el, spec):
     link = parse_binding(spec)
+    previous = metadata(el)
+    if 'scene_id' in previous:
+        link['sceneId'] = previous['scene_id']
+    if 'stack' in previous:
+        link['stack'] = previous['stack']
     role = link['role']
     target = {'chart': 'chart', 'table': 'tbl'}.get(role)
     if target:
@@ -77,8 +83,9 @@ def _links(shapes):
 
 
 def audit_data(deck, part, shapes):
-    entries, unchecked, errors = [], {}, {}
+    entries, unchecked = [], {}
     links = dict(_links(shapes))
+    errors = count_errors(links)
     for ident, (el, _, _) in shapes.items():
         link = links.get(ident)
         if not link:

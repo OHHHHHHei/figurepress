@@ -167,10 +167,14 @@ def describe(ident, outer, cell):
         kind = 'group'
     # Keep inspection responses compact even for diagrams with embedded images and custom stencils.
     presentation = {key: value for key, value in settings.items()
-                    if key not in ('image', 'fpStack', 'fpRoute', 'fpLink')}
+                    if key not in ('image', 'fpStack', 'fpRoute', 'fpLink', 'fpId', 'fpKind')}
     if presentation.get('shape', '').startswith('stencil('):
         presentation['shape'] = 'stencil'
     meta = metadata(settings)
+    if 'fpId' in settings or ident.startswith('n-'):
+        meta['scene_id'] = unquote(settings['fpId']) if 'fpId' in settings else ident[2:]
+    if 'fpKind' in settings:
+        meta['scene_kind'] = settings['fpKind']
     label = _Label() if settings.get('html') == '1' else None
     result = {'id': ident, 'class': kind, 'label': label.text(raw) if label else raw,
               'geometry': box, 'parent': cell.get('parent'), 'style': presentation, **meta}

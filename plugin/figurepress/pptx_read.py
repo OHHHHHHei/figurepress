@@ -162,6 +162,8 @@ def _summary(ident, el, parent, name):
 def describe(ident, el, parent, name):
     style = paint_style(child(el, 'spPr'))
     result = dict(id=ident, name=name, parent=parent, kind=kind(el), geometry=geometry(el), style=style, **metadata(el))
+    if name:
+        result.setdefault('scene_id', name)
     body = child(el, 'txBody')
     if body is not None:
         text, font = read_text(body)
