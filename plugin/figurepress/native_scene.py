@@ -104,8 +104,8 @@ class NativePage:
                     data[field+'s'].append(value)
             self.scene.setdefault('datasets', {})[name] = data
 
-    def finish(self, original):
-        if self.issues:
+    def finish(self, original, partial=False):
+        if self.issues and not partial:
             return None, self.issues
         try:
             self._resolve_data(datasets(original))
@@ -124,12 +124,14 @@ class NativePage:
                 group['items'].append(item)
         except (KeyError, ValueError) as exc:
             self.problem('page', exc)
+        if self.issues and not partial:
+            return None, self.issues
         return self.scene, self.issues
 
 
-def read_native(source, *, page=None, slide=1, datasets=None):
+def read_native(source, *, page=None, slide=1, datasets=None, partial=False):
     path = Path(source).expanduser().resolve()
-    if path.suffix.lower() == '.drawio' and slide == 1:
+    if path.suffix.lower() == '.drawio':
         from drawio_import import read_diagram
         native = read_diagram(path, page)
     elif path.suffix.lower() == '.pptx' and page is None:
@@ -137,4 +139,22 @@ def read_native(source, *, page=None, slide=1, datasets=None):
         native = read_slide(path, slide)
     else:
         raise ValueError('use page with .drawio or slide with .pptx')
-    return native.finish(datasets or {})
+    return native.finish(datasets or {}, partial=partial)
+
+
+def native_page_names(source):
+    """Return stable page names for draw.io and positional names for PPTX."""
+    path = Path(source).expanduser().resolve()
+    if path.suffix.lower() == '.drawio':
+        import drawio_read
+        _, _, _, names, _ = drawio_read.read_page(path, None)
+        return list(names)
+    if path.suffix.lower() == '.pptx':
+        import pptx_read
+        with pptx_read.presentation(path) as (_, paths, _):
+            return list(range(1, len(paths) + 1))
+    raise ValueError('expected .drawio or .pptx')
+
+
+def native_page_count(source):
+    return len(native_page_names(source))

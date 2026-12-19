@@ -58,11 +58,15 @@ Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions
 
 ## Native writeback and format conversion
 
-v0.7.0 can read a FigurePress-generated PPTX or draw.io page back into an editable scene JSON. Supported groups, connectors, formulas, tables, and single-series column charts remain native objects. After manual edits, use `inspect-changes` to review stable object IDs and `sync-scene` to write supported changes into a new scene and regenerate another format. Objects that cannot be identified reliably are listed in `issues`.
+v0.8.0 can read a FigurePress-generated PPTX or draw.io page back into an editable scene JSON. Supported groups, connectors, formulas, tables, and single-series column charts remain native objects. After manual edits, use `inspect-changes` to review stable object IDs and `sync-scene` to write supported changes into a new scene and regenerate another format. Objects that cannot be identified reliably are listed in `issues`.
 
 ```sh
 python3 plugin/figurepress/cli.py import-figure figure.pptx --output out/imported --formats drawio
 python3 plugin/figurepress/cli.py inspect-changes scene.json --native edited.pptx
+python3 plugin/figurepress/cli.py import-figure deck.pptx --output out/slides --all-pages
+python3 plugin/figurepress/cli.py bootstrap
+python3 plugin/figurepress/cli.py merge-scene base.json --current current.json --native edited.pptx --output out/merged --formats drawio
+python3 plugin/figurepress/cli.py preview-diff before.json after.json --output out/diff.png
 python3 plugin/figurepress/cli.py sync-scene scene.json --native edited.pptx --output out/synced --formats drawio pptx
 ```
 

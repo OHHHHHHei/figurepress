@@ -1,12 +1,12 @@
 """Batch rendering entry points used by the CLI and the persistent MCP server."""
 
 from collections import Counter
-import json
 from pathlib import Path
 
 from pptx_export import pptx_bytes
 from scene import BOXES, line_points, normalize
 from vector_export import drawio_bytes, svg_bytes
+from scene_schema import load_scene, migrate_scene
 
 
 _VECTOR_WRITERS = {'drawio': drawio_bytes, 'pptx': pptx_bytes, 'svg': svg_bytes}
@@ -98,5 +98,5 @@ def render_file(source, output, formats=None, *, svg=False):
             raise ValueError('the output SVG would replace the reference; choose a different output stem')
         scene = scene_from_svg(source)
     else:
-        scene = json.loads(source.read_text(encoding='utf-8'))
-    return render_figure(scene, output, formats, source.parent)
+        scene, source = load_scene(source)
+    return render_figure(migrate_scene(scene), output, formats, source.parent)
