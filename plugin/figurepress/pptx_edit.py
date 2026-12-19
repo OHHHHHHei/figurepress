@@ -9,7 +9,10 @@ from urllib.parse import unquote
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile, ZipFile
 
+from selection import batches, select
+from groups import Frame
 from fields import _fields, _list, _number
+from pptx_routes import binding, infer_bindings, move_path, read_path
 from pptx_export import _A, _P, _emu
 from pptx_format import PAINT, TEXT, checked_style, ensure, paint_style, read_text, set_paint, set_text
 from xml_text import child, parse_xml, tag
@@ -105,6 +108,23 @@ def _geometry(el):
     return result
 
 
+def group_frames(shapes, before=None):
+    """Map local coordinates through unrotated nested groups, optionally before a batch edit."""
+    frames = {None: Frame()}
+    for key, (el, parent, _) in shapes.items():
+        if tag(el) != 'grpSp' or parent not in frames:
+            continue
+        geo = before[key] if before and key in before else _geometry(el)
+        if not _GEOMETRY.keys() <= geo.keys():
+            continue
+        tr = _transform(el)
+        off, ext = child(tr, 'chOff'), child(tr, 'chExt')
+        origin = (int(off.get('x'))/9525, int(off.get('y'))/9525) if off is not None else (0, 0)
+        span = (int(ext.get('cx'))/9525, int(ext.get('cy'))/9525) if ext is not None else (0, 0)
+        frames[key] = frames[parent].nested(geo, origin, span)
+    return frames
+
+
 def _table(el):
     return child(el, 'graphic', 'graphicData', 'tbl')
 
@@ -142,6 +162,13 @@ def _describe(ident, el, parent, name):
     table = _table(el)
     if table is not None:
         result['rows'] = [[read_text(child(tc, 'txBody'))[0]['label'] for tc in row] for row in _rows(table)]
+    if result['kind'] == 'freeform':
+        route = read_path(el, result['geometry'])
+        if route:
+            result['geometry'].update(route)
+            links = binding(el)
+            if links is not None:
+                result.update({k: links.get(k) for k in ('source', 'target') if links.get(k)})
     for end, name in _ENDS.items():
         ref = child(el, 'nvCxnSpPr', 'cNvCxnSpPr', name)
         if ref is not None:
@@ -150,16 +177,12 @@ def _describe(ident, el, parent, name):
     return result
 
 
-def inspect_pptx(source, slide=1, ids=None):
+def inspect_pptx(source, slide=1, ids=None, *, query=None, fields=None, compact=False):
     source = Path(source).expanduser().resolve()
     with _presentation(source) as (deck, paths, size):
         shapes = _shapes(_read(deck, _slide_path(paths, slide)))
-        if ids is not None:
-            if not all(isinstance(i, str) and i in shapes for i in _list(ids, 'ids')):
-                raise ValueError(f'ids must identify shapes on slide {slide}')
-            shapes = {i: shapes[i] for i in ids}
-        result = dict(source=str(source), slide=slide, slide_count=len(paths),
-                      shapes=[_describe(i, *shape) for i, shape in shapes.items()])
+        selected = select(shapes, _describe, 'shapes', ids=ids, query=query, fields=fields, compact=compact)
+        result = dict(source=str(source), slide=slide, slide_count=len(paths), **selected)
         if size is not None:
             result.update(width=int(size.get('cx')) / 9525, height=int(size.get('cy')) / 9525)
         return result
@@ -310,33 +333,54 @@ def _reconnect(el, parent, shapes, change):
 def _follow(shapes, moved, reconnected):
     """Keep the cached endpoints in sync for viewers that don't reroute straight lines."""
     adjusted = []
+    previous_frames, frames = group_frames(shapes, moved), group_frames(shapes)
     for ident, (el, parent, _) in shapes.items():
-        if tag(el) != 'cxnSp':
+        links = binding(el)
+        if links is not None:
+            path = read_path(el, _geometry(el))
+            if not path:
+                continue
+            points = {end: tuple(path[end+'Point']) for end in _ENDS}
+        elif tag(el) == 'cxnSp':
+            points = _points(el)
+        else:
             continue
-        points = _points(el)
         if not points:
             continue
         before = points.copy()
         for end, name in _ENDS.items():
             ref = child(el, 'nvCxnSpPr', 'cNvCxnSpPr', name)
-            if ref is None or ref.get('id') not in moved or (ident, end) in reconnected:
+            key = links.get(end) if links is not None else (ref.get('id') if ref is not None else None)
+            if key not in shapes or (ident, end) in reconnected:
                 continue
-            key = ref.get('id')
             target, group, _ = shapes[key]
-            old, new = moved[key], _geometry(target)
-            if parent != group or not _GEOMETRY.keys() <= old.keys():
+            if key not in moved and previous_frames.get(group) == frames.get(group):
                 continue
+            new = _geometry(target)
+            old = moved.get(key, new)
+            if not _GEOMETRY.keys() <= old.keys():
+                continue
+            if parent != group:
+                # A slide-level path can attach to a child of a moved or resized native group.
+                if parent is not None or group not in previous_frames or group not in frames:
+                    continue
+                old, new = previous_frames[group].box(old), frames[group].box(new)
             # Preserve the relative position of the existing site, even on custom shapes.
             points[end] = tuple(new[pos] + (p-old[pos]) * (new[size]/old[size] if old[size] else 1)
                                 for p, pos, size in zip(points[end], 'xy', 'wh'))
         if points != before:
-            _set_points(el, points)
+            if links is not None:
+                move_path(el, path, points)
+            else:
+                _set_points(el, points)
             adjusted.append(ident)
     return adjusted
 
 
-def _patch(slide, changes):
+def _patch(slide, changes, infer_routes=False):
     shapes = _shapes(slide)
+    if infer_routes:
+        infer_bindings(shapes, {key: _geometry(obj[0]) for key, obj in shapes.items()})
     updated, moved, reconnected = {}, {}, set()
     allowed = _GEOMETRY.keys() | _LABEL | _ENDS.keys() | {'id', 'style', 'cells'}
     for change in changes:
@@ -365,26 +409,32 @@ def _patch(slide, changes):
     return list(updated), adjusted
 
 
-def edit_pptx(source, output, changes, slide=1):
-    """Patch one selected slide, then replace the destination only after the ZIP is complete."""
+def edit_pptx(source, output, changes, slide=1, *, infer_routes=False):
+    """Patch selected slides in one pass, then replace the destination only after the ZIP is complete."""
     source = Path(source).expanduser().resolve()
     output = Path(output).expanduser().resolve()
     if output.suffix.lower() != '.pptx':
         raise ValueError('output must be a .pptx path')
-    _list(changes, 'changes')
+    if type(infer_routes) is not bool:
+        raise ValueError('infer_routes must be a boolean')
+    grouped = batches(changes, 'slide', slide)
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix='.figurepress-') as folder:
         tmp = Path(folder) / 'edited.pptx'
         with _presentation(source) as (deck, paths, _):
-            part = _slide_path(paths, slide)
-            root = _read(deck, part)
-            updated, adjusted = _patch(root, changes)
-            data = ET.tostring(root, encoding='utf-8', xml_declaration=True)
+            replacements, results = {}, []
+            for number, edits in grouped.items():
+                part = _slide_path(paths, number)
+                root = _read(deck, part)
+                updated, adjusted = _patch(root, edits, infer_routes)
+                results.append(dict(slide=number, updated=updated, adjusted_connectors=adjusted))
+                replacements[part] = ET.tostring(root, encoding='utf-8', xml_declaration=True)
             with ZipFile(tmp, 'w') as dest:
                 dest.comment = deck.comment
                 for entry in deck.infolist():
-                    dest.writestr(copy(entry), data if entry.filename == part else deck.read(entry))
+                    data = replacements.get(entry.filename)
+                    dest.writestr(copy(entry), data if data is not None else deck.read(entry))
         if output.exists():
             tmp.chmod(output.stat().st_mode)
         tmp.replace(output)
-    return dict(output=str(output), slide=slide, updated=updated, adjusted_connectors=adjusted)
+    return dict(output=str(output), **(results[0] if len(results) == 1 else {'slides': results}))

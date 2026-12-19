@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fields import STYLE, _fields, _list, _number, _point, _size, _text
 from layout import expand
+from routing import route
 
 
 BOXES = {'rect', 'roundRect', 'ellipse', 'diamond', 'text', 'table', 'chart', 'image'}
@@ -13,7 +14,8 @@ KINDS = BOXES | {'line', 'polyline'}
 SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1)}
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
-    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed'},
+    'rect': {'stack'},
+    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route'},
     'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
@@ -93,6 +95,8 @@ def _item(raw, defaults, base_dir):
     if not ident.strip() or any(c in ident for c in '\t\n'):
         raise ValueError('id must be a nonempty, single-line identifier')
     item = {'id': ident, 'kind': kind, **_style({**defaults, **raw}, kind), 'text': _text(raw.get('text', ''), 'text')}
+    if 'stack' in raw:
+        item['stack'] = _text(raw['stack'], 'stack')
     if 'runs' in raw:
         item['runs'] = _text_runs(raw['runs'], item['italic'])
         label = ''.join(run['text'] for run in item['runs'])
@@ -106,6 +110,10 @@ def _item(raw, defaults, base_dir):
                     w=_size(raw.get('w'), 'w'), h=_size(raw.get('h'), 'h'))
     if kind == 'line':
         item['arrow'] = _bool(raw.get('arrow', False), 'arrow')
+        if 'route' in raw:
+            if raw['route'] != 'orthogonal' or 'via' in raw or 'control' in raw:
+                raise ValueError('route must be orthogonal and cannot be combined with via or control')
+            item['route'] = 'orthogonal'
         if 'via' in raw and 'control' in raw:
             raise ValueError('a line accepts either via waypoints or a quadratic control point')
         if 'via' in raw:
@@ -225,21 +233,33 @@ def normalize(scene, base_dir=None):
     defaults = scene.get('defaults', {})
     _fields(defaults, STYLE, 'defaults')
     base = Path(base_dir) if base_dir is not None else Path.cwd()
-    objects = {}
+    objects, groups = {}, set()
     for index, raw in enumerate(_list(scene.get('items'), 'items')):
         if not isinstance(raw, dict):
             raise ValueError(f'items[{index}] must be an object')
         try:
-            for primitive in expand(raw):
+            local_groups = set()
+            for parents, primitive in expand(raw):
                 item = _item(primitive, defaults, base)
-                if item['id'] in objects:
+                if parents:
+                    if any(g in objects or g in groups for g in parents):
+                        raise ValueError('a native group and another object share an id')
+                    local_groups.update(parents)
+                    item['groups'] = parents
+                if item['id'] in objects or item['id'] in groups or item['id'] in local_groups:
                     raise ValueError(f'duplicate id {item["id"]!r}')
                 objects[item['id']] = item
+            groups.update(local_groups)
         except ValueError as exc:
             raise ValueError(f'items[{index}] ({raw.get("id", "?")}): {exc}') from exc
     if 'snap' in scene:
         attach_ports(objects.values(), _size(scene['snap'], 'snap'))
+    obstacles = None
     for item in objects.values():
         if item['kind'] == 'line':
             _endpoints(item, objects)
+            if item.pop('route', None):
+                if obstacles is None:
+                    obstacles = [obj for obj in objects.values() if obj['kind'] in BOXES]
+                route(item, obstacles, width, height)
     return {'width': width, 'height': height, 'background': background, 'items': list(objects.values())}

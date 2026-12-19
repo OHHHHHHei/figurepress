@@ -8,7 +8,26 @@ import sys
 from render import FORMATS, render_file
 
 
+def _validate(argv):
+    from quality import CHECKS, validate_figure
+    parser = argparse.ArgumentParser(prog='figurepress validate')
+    parser.add_argument('source', type=Path, help='scene.json, .svg, .drawio or .pptx')
+    parser.add_argument('--checks', choices=CHECKS, nargs='+')
+    parser.add_argument('--slide', type=int, default=1)
+    parser.add_argument('--page')
+    parser.add_argument('--limit', type=int, default=30)
+    args = vars(parser.parse_args(argv))
+    if args['source'].suffix.lower() == '.json':
+        args['scene_path'] = args.pop('source')
+    try:
+        print(json.dumps(validate_figure(**args), ensure_ascii=False, indent=2))
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f'figurepress: {exc}\n')
+
+
 def main():
+    if sys.argv[1:2] == ['validate']:
+        return _validate(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] in ('inspect-drawio', 'edit-drawio', 'inspect-pptx', 'edit-pptx'):
         action, kind = sys.argv[1].split('-')
         edit = action == 'edit'
@@ -21,22 +40,28 @@ def main():
             from drawio_edit import edit_diagram as change, inspect_diagram as inspect
             parser.add_argument('--page', help='page name (first page by default)')
         if edit:
+            if kind == 'pptx':
+                parser.add_argument('--infer-routes', action='store_true', help='bind legacy freeform ends at unique ports')
             parser.add_argument('--changes', required=True, type=Path, help='JSON array of object edits')
             parser.add_argument('--output', required=True, type=Path, help=f'output .{kind} file')
         else:
+            parser.add_argument('--query')
+            parser.add_argument('--fields', nargs='+')
+            parser.add_argument('--compact', action='store_true')
             parser.add_argument('--ids', nargs='+', help='return only these object IDs')
         args = parser.parse_args(sys.argv[2:])
         try:
             if edit:
                 changes = json.loads(args.changes.read_text(encoding='utf-8'))
-                result = change(args.source, args.output, changes, args.page)
+                options = {'infer_routes': args.infer_routes} if kind == 'pptx' else {}
+                result = change(args.source, args.output, changes, args.page, **options)
             else:
-                result = inspect(args.source, args.page, args.ids)
+                result = inspect(args.source, args.page, args.ids, query=args.query, fields=args.fields, compact=args.compact)
         except (OSError, ValueError) as exc:
             parser.exit(1, f'figurepress: {exc}\n')
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Use inspect-drawio, edit-drawio, inspect-pptx or edit-pptx for native files. See each command with --help.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Use validate, inspect-drawio, edit-drawio, inspect-pptx or edit-pptx for native files. See each command with --help.')
     parser.add_argument('source', type=Path, help='scene.json, reference.svg, or a saved .drawio/.pptx for PDF export')
     parser.add_argument('--from-svg', action='store_true', help='interpret the input as SVG (automatic for .svg)')
     parser.add_argument('--output', required=True, type=Path, help='output filename stem, e.g. out/figure')

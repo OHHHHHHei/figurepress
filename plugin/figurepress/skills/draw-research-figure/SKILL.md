@@ -1,16 +1,18 @@
 ---
 name: draw-research-figure
-description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.io、PowerPoint/WPS 文件和 SVG，支持导出矢量 PDF，也能直接读取和按对象修改已有的 PowerPoint/WPS .pptx 幻灯片和 .drawio 文件。适合要求保留文字、形状、箭头、表格或图表的科研插图。
+description: 用 FigurePress 把参考图或研究流程画成可编辑的 draw.io、PowerPoint/WPS 文件和 SVG，支持分层布局、科研组件、图形质量检查、局部预览及矢量 PDF，也能直接读取和按对象修改已有的 PowerPoint/WPS .pptx 幻灯片和 .drawio 文件。适合要求保留文字、形状、箭头、表格或图表的科研插图。
 ---
 
 # 绘制可编辑科研图
 
 用户指定 draw.io 时交付 `.drawio`，指定 PowerPoint 或 WPS 时交付 `.pptx`。`output` 使用工作区内的绝对路径。生成工具接收文件名前缀，编辑和预览工具接收含扩展名的路径。
 
-- **已有 `.pptx`。** 用 `inspect_pptx` 读取目标页（`slide` 从 1 开始），已知对象 ID 时用 `ids` 限定范围。用 `edit_pptx` 按原生 ID 批量修改文字、公式、位置、配色、表格单元格或直线连接关系。通常另存副本，保留手动调整过的内容。详见[编辑 PowerPoint](references/pptx.md)。
+- **已有 `.pptx`。** 用 `inspect_pptx` 读取目标页（`slide` 从 1 开始），已知对象 ID 时用 `ids` 限定范围。用 `edit_pptx` 按页码和原生 ID 批量修改文字、公式、位置、配色、表格单元格或直线连接关系。通常另存副本，保留手动调整过的内容。详见[编辑 PowerPoint](references/pptx.md)。
 - **已有 `.drawio`。** 用 `inspect_drawio` 读取指定页，已知 ID 时传 `ids` 只取相关对象。改公式时保留 `runs`，调整连线时读取 `geometry` 里的端点和路径。把改动合并成一次 `edit_drawio` 调用，通常交付一个新的 `.drawio` 副本。多页、富文本和连接关系见[原生文件编辑](references/drawio.md)。
 - **本地 SVG 参考图。** 用 `render_svg_reference` 直接读取文件，传入 `source`、`output`、`formats`。若返回某个图形或样式不受支持，查看原图，把该图按下一种方式构成场景。见[可直接导入的 SVG 元素](references/svg.md)。
-- **图片、研究说明或新设计。** 先看参考图或读研究内容，辨认文字、数据、箭头方向和版面。一张图写成一个场景，使用稳定 ID 和有先后顺序的对象。规则结构优先用 `pipeline`、`graph`、`matrix`、`distribution` 或 `repeat`，用 `group` 平移局部结构。连接两个节点时指定 `from`、`to`。折线用 `via` 指定折点，弧线用 `control` 指定控制点，虚线用 `dashed`。公式用 `runs` 在同一标签内排斜体和上下标。表格录入单元格，图表录入数据。无法辨读的数据留待核对。照片或纹理只裁出实际需要的局部作为 `image`。用一次 `render_figure` 编译，后续修改场景可再次生成。字段与示例见[场景格式](references/scene.md)。
+- **图片、研究说明或新设计。** 先看参考图或读研究内容，辨认文字、数据、箭头方向和版面。一张图写成一个场景，使用稳定 ID 和有先后顺序的对象。分支汇合用 `graph` 的 `layout:"layered"`，原生分组用 `group` 的 `native:true`。神经网络、特征图和注意力结构可用 `neuralNetwork`、`featureMap`、`attention`。规则结构优先用 `pipeline`、`graph`、`matrix`、`distribution` 或 `repeat`，用 `group` 平移局部结构。连接两个节点时指定 `from`、`to`。折线用 `via` 指定折点，弧线用 `control` 指定控制点，虚线用 `dashed`。公式用 `runs` 在同一标签内排斜体和上下标。表格录入单元格，图表录入数据。无法辨读的数据留待核对。照片或纹理只裁出实际需要的局部作为 `image`。用一次 `render_figure` 编译，后续修改场景可再次生成。字段与示例见[场景格式](references/scene.md)。
+
+查找对象时优先用 `query`、`fields` 或 `compact:true` 减少返回内容。多页编辑可在每条改动中指定 `slide` 或 `page`，一次保存。按需用 `validate_figure` 检查文字、间距和路径，用 `render_preview` 加 `ids` 或 `region` 核对修改区域。详见[查找与检查](references/review.md)。
 
 `render_figure` 接收内联 `scene` 或本地 `scene_path`。只传其中一项。`formats` 可按交付要求写成 `["drawio"]` 或 `["drawio", "pptx", "svg"]`。检查返回的 `outside_canvas` 是否含意外的越界对象。
 

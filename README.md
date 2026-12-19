@@ -2,11 +2,15 @@
 
 [English](README.en.md) · [MIT 许可证](LICENSE)
 
-FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插件，也可以在命令行使用。它把科研流程、图形描述或支持的 SVG 参考图生成可编辑的 draw.io 和 PowerPoint/WPS 文件，还能导出 SVG、矢量 PDF 和 PNG。给出节点顺序即可自动排版并连线，矩阵、分布图和重复结构可以批量生成。文字、形状、表格和图表可以继续编辑，公式标签支持斜体与上下标。在 draw.io 中，绑定的箭头随节点移动。在 PPTX 中，绑定的直线随节点移动，弧线和带折点的路径可以逐点编辑。插件也能按页读取已有的 PPTX 和 draw.io 文件，批量修改文字、位置、样式和连接关系。PPTX 还可以单独改表格里的文字和配色。
+FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插件，也可以在命令行使用。给出研究流程、场景描述或支持的 SVG 参考图，就能生成可编辑的 draw.io 和 PowerPoint/WPS 文件，并导出 SVG、矢量 PDF 和 PNG。
 
-图形文件直接写入磁盘，生成和修改 PPTX、draw.io 文件无需启动桌面应用。从已保存的 draw.io 或 PPTX 文档按打印布局导出 PDF 时，分别使用 draw.io Desktop 和 LibreOffice。
+插件可以自动排列分支和汇合节点、绕开障碍、保留原生分组，还能用简短的描述画神经网络、特征图和注意力模块。质量检查会提示可能溢出的文字、重叠的图元和穿过节点的连线。
 
-[降水观测样图（draw.io）](examples/rainfall.drawio) · [矢量 PDF](output/pdf/rainfall.pdf)
+修改已有 PPTX 或 draw.io 文件时，可以按文字查找对象，一次修改多个页面，再预览指定区域。用插件移动节点时，绑定的直线和带有 FigurePress 连接信息的曲线、折线会一起调整。直接在 PowerPoint 里拖动节点时，自由曲线需要手动调整。
+
+生成和编辑文件无需启动桌面应用。按已保存文档的打印布局预览和导出 PDF 时，draw.io 使用 draw.io Desktop，PPTX 使用 LibreOffice。
+
+[科研组件示例](examples/components.json) · [降水观测样图](examples/rainfall.drawio) · [矢量 PDF](output/pdf/rainfall.pdf)
 
 ## 使用
 
@@ -36,6 +40,6 @@ codex plugin add figurepress@figurepress-tools
 python3 scripts/package_plugins.py --install
 ```
 
-[场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
+[查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
 
 项目以 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) 为功能参考，独立实现绘图和导出。

@@ -18,39 +18,48 @@ OUTPUT = {'type': 'string', 'description': 'Absolute output filename stem. Exten
 PAGE = {'type': 'string', 'description': 'Exact draw.io page name. Defaults to the first page.'}
 SLIDE = {'type': 'integer', 'minimum': 1, 'description': '1-based slide in presentation order. Defaults to 1.'}
 IDS = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}
+SELECT = {'ids': IDS, 'query': {'type': 'string', 'description': 'Case-insensitive substring of ID, name, label or cell.'},
+          'fields': IDS, 'compact': {'type': 'boolean', 'description': 'Return rows with shared column names.'}}
 POINT = {'type': 'array', 'items': {'type': 'number'}, 'minItems': 2, 'maxItems': 2}
 RUN = schema({'text': {'type': 'string'}, 'italic': {'type': 'boolean'}, 'script': {'enum': ['sub', 'super']}}, ['text'])
 LABEL = {'label': {'type': 'string'}, 'runs': {'type': 'array', 'items': RUN, 'minItems': 1}}
 SHAPE = {'id': {'type': 'string'}, **LABEL, **{field: {'type': 'number'} for field in ('x', 'y', 'w', 'h')}}
-CHANGE = schema({**SHAPE,
+CHANGE = schema({**SHAPE, 'page': PAGE,
                  'sourcePoint': POINT, 'targetPoint': POINT, 'control': POINT,
                  'via': {'type': 'array', 'items': POINT, 'description': 'Bends in order. An empty list clears the route.'},
                  'style': {'type': 'object', 'description': 'Native draw.io style keys and values.'},
                  'source': {'type': 'string'}, 'target': {'type': 'string'}}, ['id'])
 CELL = schema({'row': {'type': 'integer', 'minimum': 1}, 'column': {'type': 'integer', 'minimum': 1},
                **LABEL, 'style': {'type': 'object'}}, ['row', 'column'])
-PPTX_CHANGE = schema({**SHAPE, 'cells': {'type': 'array', 'items': CELL, 'minItems': 1},
+PPTX_CHANGE = schema({**SHAPE, 'slide': SLIDE, 'cells': {'type': 'array', 'items': CELL, 'minItems': 1},
                       'style': {'type': 'object', 'description': 'fill, stroke, strokeWidth, dashed, arrow, textColor, fontFamily, fontSize, bold, italic, align. Colors #RRGGBB. Sizes in px.'},
                       'source': {'type': ['string', 'null']}, 'target': {'type': ['string', 'null']}}, ['id'])
 TOOLS = [
     {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
-     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph, matrix, distribution, group, repeat. Optional snap in px.'},
+     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px.'},
                             'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'output'])},
     {'name': 'inspect_drawio', 'description': 'Read an existing native draw.io document and list pages, cells, labels, geometry, and edge terminals.',
-     'inputSchema': schema({'source': PATH, 'page': PAGE, 'ids': IDS}, ['source'])},
-    {'name': 'edit_drawio', 'description': 'Batch changes to existing draw.io cells by ID and save the .drawio document.',
+     'inputSchema': schema({'source': PATH, 'page': PAGE, **SELECT}, ['source'])},
+    {'name': 'edit_drawio', 'description': 'Batch changes to existing draw.io cells by page and ID and save the .drawio document.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'page': PAGE, 'changes': {'type': 'array', 'items': CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
     {'name': 'inspect_pptx', 'description': 'Read a PPTX slide, optionally by shape IDs. Returns slide count, names, text, styles, geometry in px, groups and connector IDs.',
-     'inputSchema': schema({'source': PATH, 'slide': SLIDE, 'ids': IDS}, ['source'])},
-    {'name': 'edit_pptx', 'description': 'Batch-edit shapes, text, runs, table cells and straight connectors by ID on one slide. Save to a .pptx path.',
+     'inputSchema': schema({'source': PATH, 'slide': SLIDE, **SELECT}, ['source'])},
+    {'name': 'edit_pptx', 'description': 'Batch-edit shapes, text, runs, table cells and straight connectors by ID across slides. Save to a .pptx path.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'slide': SLIDE,
+                            'infer_routes': {'type': 'boolean', 'description': 'Bind matching legacy freeform endpoints on edited slides.'},
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
+    {'name': 'validate_figure', 'description': 'Report layout, text fit, font and connector issues without writing files. Supply scene, scene_path or a native document source.',
+     'inputSchema': schema({'scene': {'type': 'object'}, 'scene_path': PATH, 'source': PATH, 'slide': SLIDE,
+                            'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
-    {'name': 'render_preview', 'description': 'Rasterize an exported document with an installed renderer for visual review. Returns a PNG path and renderer name.',
-     'inputSchema': schema({'source': PATH, 'output': PATH, 'width': {'type': 'integer', 'minimum': 1}}, ['source', 'output'])},
+    {'name': 'render_preview', 'description': 'Preview a slide or page with optional ids or region [x,y,w,h] in page pixels. Width applies before cropping.',
+     'inputSchema': schema({'source': PATH, 'output': PATH, 'width': {'type': 'integer', 'minimum': 1},
+                            'slide': SLIDE, 'page': PAGE, 'ids': IDS, 'padding': {'type': 'number', 'minimum': 0},
+                            'region': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4}},
+                           ['source', 'output'])},
 ]
 
 
@@ -61,12 +70,20 @@ def absolute(value, name):
 
 
 def call_tool(name, args):
+    if name == 'validate_figure':
+        from quality import validate_figure
+        for key in ('source', 'scene_path'):
+            if key in args:
+                absolute(args[key], key)
+        return validate_figure(**args)
+    if name in ('inspect_pptx', 'inspect_drawio'):
+        absolute(args.get('source'), 'source')
     if name == 'inspect_pptx':
         from pptx_edit import inspect_pptx
-        return inspect_pptx(absolute(args.get('source'), 'source'), args.get('slide', 1), args.get('ids'))
+        return inspect_pptx(**args)
     if name == 'inspect_drawio':
         from drawio_edit import inspect_diagram
-        return inspect_diagram(absolute(args.get('source'), 'source'), args.get('page'), args.get('ids'))
+        return inspect_diagram(**args)
     output = absolute(args.get('output'), 'output')
     if name == 'render_figure':
         if ('scene' in args) == ('scene_path' in args):
@@ -79,7 +96,8 @@ def call_tool(name, args):
         return render_file(source, output, args.get('formats'), svg=True)
     if name == 'edit_pptx':
         from pptx_edit import edit_pptx
-        return edit_pptx(source, output, args.get('changes'), args.get('slide', 1))
+        return edit_pptx(source, output, args.get('changes'), args.get('slide', 1),
+                         infer_routes=args.get('infer_routes', False))
     if name == 'edit_drawio':
         from drawio_edit import edit_diagram
         return edit_diagram(source, output, args.get('changes'), args.get('page'))
@@ -87,7 +105,7 @@ def call_tool(name, args):
         from preview import export_document_pdf
         return export_document_pdf(source, output)
     from preview import render_preview
-    return render_preview(source, output, args.get('width', 1600))
+    return render_preview(**args)
 
 
 def rpc_error(ident, code, message):
@@ -130,7 +148,7 @@ def handle(request):
             if unknown:
                 raise ValueError('unknown arguments: ' + ', '.join(sorted(unknown)))
             data = call_tool(name, args)
-            text = json.dumps(data, ensure_ascii=False)
+            text = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
         except (ValueError, OSError, RuntimeError, OverflowError) as exc:
             result['isError'], text = True, str(exc)
         result['content'] = [{'type': 'text', 'text': text}]

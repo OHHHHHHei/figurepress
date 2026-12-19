@@ -33,8 +33,23 @@
 - `direction` 为 `horizontal`（默认）或 `vertical`。按节点实际尺寸居中对齐，`gap` 默认 32。父项的 `shape`、`w`、`h` 指定节点形状和尺寸，流程默认 120 × 40 圆角矩形，图默认 40 × 40 椭圆。`edgeStyle` 可设 `stroke`、`strokeWidth`、`dashed`、`arrow`。
 - `matrix` 的 `w`、`h` 是单格尺寸，默认 16 × 16。`rows` 默认 1，`columns` 必填。`gapX`、`gapY` 默认 0。单格 ID 如 `m-1-2`（第一行第二列）。
 - `distribution` 按非负数值的比例画无标签柱条，最高柱占满指定高度，零值保留空位。`w`、`h` 是总尺寸，`gap` 默认 4。柱条 ID 如 `d-bar-2`。矩阵与分布图均可传单色或每列一色的 `fills`。
-- `group` 把 `items` 的局部坐标平移到 `x,y`。`repeat` 再按 `count` 复制，`dx,dy` 是每次偏移。组内的 ID 和引用自动加前缀，如 `groupId-p-1` 或 `repeatId-2-p-1`。组内连线使用局部 ID，跨组连线在组外用完整 ID。两者都是布局简写，导出后图元独立。
+- `group` 把 `items` 的局部坐标平移到 `x,y`。`repeat` 再按 `count` 复制，`dx,dy` 是每次偏移。组内的 ID 和引用自动加前缀，如 `groupId-p-1` 或 `repeatId-2-p-1`。组内连线使用局部 ID，跨组连线在组外用完整 ID。两者默认展开为独立图元。设置 `native:true` 时，PPTX 和 draw.io 保留原生分组，支持嵌套和整组移动。
 - 场景顶层可设 `"snap": 2`。自由线端在 2 像素内仅匹配一个矩形、圆角矩形、椭圆或菱形的边中点时，自动绑定它。默认关闭。已有 ID 绑定优先。
+
+## 分支、汇合和科研组件
+
+`graph` 默认沿一条轴排布。对有向无环图使用 `layout:"layered"`，按依赖关系分层，同层按输入顺序排列。`gap` 控制层间距，`siblingGap` 控制层内间距。支持 `direction:"vertical"`。普通 `line` 可用 `route:"orthogonal"` 绕开其他节点的矩形范围。分层图默认自动布线，给定 `via` 或 `control` 的边沿用手动路径。循环反馈可用普通布局和显式路径。
+
+```json
+{"kind":"graph","id":"branch","layout":"layered","x":30,"y":25,"w":100,"h":40,
+ "shape":"roundRect","nodes":["Input","Local","Global","Fusion"],"edges":[[1,2],[1,3],[2,4],[3,4]]}
+```
+
+下面的组件展开为带可预测 ID 的原生图元。放入带 `native:true` 的 `group` 可以整体移动。
+
+- `neuralNetwork` 的 `layers:[3,4,2]` 生成全连接层，`w,h` 指定节点大小。节点 ID 如 `net-2-4`。`gap`、`siblingGap` 和 `edgeStyle` 可调。
+- `featureMap` 的 `count` 指定平面数，`dx,dy` 指定偏移，`w,h` 指定每个平面大小，`text` 标记最前面的平面。平面 ID 从 `map-1` 开始。
+- `attention` 生成缩放点积注意力示意图，包含 Q、K、V、分数、缩放、Softmax 和输出节点。支持 `w,h,gap,siblingGap,direction,edgeStyle`。ID 后缀分别为 `q,k,v,scores,scale,softmax,output`。
 
 ## 普通对象
 
@@ -56,4 +71,4 @@
 
 输出文件与图中引用的素材重名时，会在写入前提示更换前缀。场景文件里的图片路径相对于该 JSON 文件。MCP 内联 `scene` 的图片路径相对于 `output` 的父目录。文字、形状或连接故意越界时仍可导出，对象 ID 会出现在返回的 `outside_canvas` 中。
 
-draw.io 中，通过 `from`、`to` 绑定的直线、折线和曲线都会跟随节点。PPTX 的直线使用原生连接线，带 `via` 或 `control` 的路径导出为可编辑的自由曲线以保留折点与弧度。在幻灯片内移动节点后，需要同步调整这些自由曲线的端点。
+draw.io 中，通过 `from`、`to` 绑定的直线、折线和曲线都会跟随节点。PPTX 的直线使用原生连接线，带 `via` 或 `control` 的路径导出为可编辑的自由曲线以保留折点与弧度。使用 `edit_pptx` 移动绑定节点时会调整自由曲线端点，直接在 PowerPoint 界面拖动时需手动调整。

@@ -11,6 +11,7 @@ from urllib.parse import quote, unquote
 from xml.etree import ElementTree as ET
 import zlib
 
+from selection import batches, select
 from fields import _point
 from scene import _text_runs
 from vector_export import _mx_label
@@ -23,7 +24,10 @@ _STYLE_KEY = re.compile(r'[A-Za-z_][A-Za-z0-9_.-]*\Z')
 
 
 def _read_page(source, page):
-    doc = parse_xml(source.read_bytes())
+    return _page(parse_xml(source.read_bytes()), page)
+
+
+def _page(doc, page):
     if _tag(doc) == 'mxGraphModel':
         if page not in (None, 'Page 1'):
             raise ValueError('page not found. Available page: Page 1')
@@ -179,20 +183,12 @@ def _describe(ident, outer, cell):
     return result
 
 
-def inspect_diagram(source, page=None, ids=None) -> dict:
+def inspect_diagram(source, page=None, ids=None, *, query=None, fields=None, compact=False) -> dict:
     """List editable cells and terminal IDs on the first page or a named page."""
     source = Path(source).expanduser().resolve()
     _, model, _, pages, selected = _read_page(source, page)
-    cells = _cells(model)
-    if ids is not None:
-        if not isinstance(ids, list) or not ids or not all(isinstance(i, str) for i in ids):
-            raise ValueError('ids must be a nonempty array of cell IDs')
-        missing = set(ids) - cells.keys()
-        if missing:
-            raise ValueError(f'unknown cell IDs: {sorted(missing)}')
-        cells = {i: cells[i] for i in ids}
-    return {'source': str(source), 'page': selected, 'pages': pages,
-            'cells': [_describe(ident, *nodes) for ident, nodes in cells.items()]}
+    selected_cells = select(_cells(model), _describe, 'cells', ids=ids, query=query, fields=fields, compact=compact)
+    return {'source': str(source), 'page': selected, 'pages': pages, **selected_cells}
 
 
 def _set_style(cell, updates):
@@ -324,21 +320,29 @@ def _edit(change, cells):
 
 
 def edit_diagram(source, output, changes, page=None) -> dict:
-    """Apply an ordered batch to one page and save the edited native .drawio file."""
+    """Apply ordered edits across pages and save the edited native .drawio file."""
     if not isinstance(changes, list) or not changes:
         raise ValueError('changes must be a nonempty list of cell edits')
     source = Path(source).expanduser().resolve()
     output = Path(output).expanduser().resolve()
     if output.suffix.lower() != '.drawio':
         raise ValueError('output must be a .drawio path')
-    doc, model, compressed_page, _, selected = _read_page(source, page)
-    cells = _cells(model)
-    updated = list(dict.fromkeys(_edit(change, cells) for change in changes))
-    if compressed_page is not None:
-        model_xml = ET.tostring(model, encoding='unicode')
-        escaped = quote(model_xml, safe="~()*!.'-").encode('ascii')
-        compressor = zlib.compressobj(wbits=-15)
-        compressed_page.text = base64.b64encode(compressor.compress(escaped) + compressor.flush()).decode('ascii')
+    doc = parse_xml(source.read_bytes())
+    if page is None and _tag(doc) == 'mxfile':
+        first = _child(doc, 'diagram')
+        if first is not None:
+            page = first.get('name') or 'Page 1'
+    results = []
+    for name, edits in batches(changes, 'page', page).items():
+        _, model, compressed_page, _, selected = _page(doc, name)
+        cells = _cells(model)
+        updated = list(dict.fromkeys(_edit(change, cells) for change in edits))
+        results.append({'page': selected, 'updated': updated})
+        if compressed_page is not None:
+            model_xml = ET.tostring(model, encoding='unicode')
+            escaped = quote(model_xml, safe="~()*!.'-").encode('ascii')
+            compressor = zlib.compressobj(wbits=-15)
+            compressed_page.text = base64.b64encode(compressor.compress(escaped) + compressor.flush()).decode('ascii')
     data = ET.tostring(doc, encoding='utf-8')
     output.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=output.parent, prefix='.figurepress-') as folder:
@@ -347,4 +351,4 @@ def edit_diagram(source, output, changes, page=None) -> dict:
         if output.exists():
             tmp.chmod(output.stat().st_mode)
         tmp.replace(output)
-    return {'output': str(output), 'page': selected, 'updated': updated}
+    return {'output': str(output), **(results[0] if len(results) == 1 else {'pages': results})}

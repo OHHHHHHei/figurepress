@@ -4,6 +4,8 @@ from html import escape
 from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
+from groups import tree
+from pptx_routes import extension
 from scene import line_points
 
 
@@ -118,19 +120,19 @@ def _nonvisual(ident, item):
     return f'<p:cNvPr id="{ident}" name="{escape(item["id"])}"/>'
 
 
-def _shape(ident, item, geometry, transform, fill):
+def _shape(ident, item, geometry, transform, fill, extra=''):
     textbox = ' txBox="1"' if item['kind'] == 'text' else ''
     text = _text_body(item['text'], item) if item.get('text') or textbox else ''
     outline = _line_style(item, arrow=item.get('arrow', False))
     return (f'<p:sp><p:nvSpPr>{_nonvisual(ident, item)}<p:cNvSpPr{textbox}/><p:nvPr/></p:nvSpPr>'
-            f'<p:spPr>{transform}{geometry}{_fill(fill)}{outline}</p:spPr>{text}</p:sp>')
+            f'<p:spPr>{transform}{geometry}{_fill(fill)}{outline}{extra}</p:spPr>{text}</p:sp>')
 
 
 def _preset(name):
     return f'<a:prstGeom prst="{name}"><a:avLst/></a:prstGeom>'
 
 
-def _freeform(ident, item):
+def _freeform(ident, item, identifiers):
     # Office importers can reroute a p:cxnSp to its terminals on open. A native
     # editable freeform preserves the explicit bends or Bézier geometry instead.
     pts = line_points(item) if item['kind'] == 'line' else item['points']
@@ -148,7 +150,7 @@ def _freeform(ident, item):
     geom = (f'<a:custGeom><a:pathLst><a:path w="{max(1, _emu(w))}" h="{max(1, _emu(h))}">'
             f'{"".join(commands)}</a:path></a:pathLst></a:custGeom>')
     fill = item['fill'] if item.get('closed') else 'none'
-    return _shape(ident, item, geom, _transform(left, top, w, h), fill)
+    return _shape(ident, item, geom, _transform(left, top, w, h), fill, extension(item, identifiers))
 
 
 _CARDINAL = {'top': 0, 'left': 1, 'bottom': 2, 'right': 3}
@@ -323,16 +325,24 @@ def pptx_bytes(scene: dict) -> bytes:
     rels = [('rId1', 'slideLayout', '../slideLayouts/slideLayout1.xml')]
     items = scene['items']
     identifiers = {item['id']: (i, item['kind']) for i, item in enumerate(items, start=2)}
-    shapes = []
-    for ident, item in enumerate(items, start=2):
+    def write(item):
         kind = item['kind']
+        if kind == 'group':
+            ident = len(identifiers) + 2
+            identifiers[item['id']] = ident, kind
+            x, y, w, h = (_emu(item[k]) for k in ('x', 'y', 'w', 'h'))
+            members = ''.join(write(member) for member in item['children'])
+            return (f'<p:grpSp><p:nvGrpSpPr>{_nonvisual(ident, item)}<p:cNvGrpSpPr/><p:nvPr/></p:nvGrpSpPr>'
+                    f'<p:grpSpPr><a:xfrm><a:off x="{x}" y="{y}"/><a:ext cx="{w}" cy="{h}"/>'
+                    f'<a:chOff x="0" y="0"/><a:chExt cx="{w}" cy="{h}"/></a:xfrm></p:grpSpPr>{members}</p:grpSp>')
+        ident = identifiers[item['id']][0]
         if kind in ('rect', 'roundRect', 'ellipse', 'diamond', 'text'):
             preset = 'rect' if kind == 'text' else kind
             shape = _shape(ident, item, _preset(preset), _box(item), item['fill'])
         elif kind == 'line' and 'control' not in item and 'via' not in item:
             shape = _connector(ident, item, identifiers)
         elif kind in ('line', 'polyline'):
-            shape = _freeform(ident, item)
+            shape = _freeform(ident, item, identifiers)
         elif kind == 'table':
             shape = _table(ident, item)
         elif kind == 'chart':
@@ -357,7 +367,9 @@ def pptx_bytes(scene: dict) -> bytes:
             shape = _image(ident, item, rel)
         else:
             raise ValueError(f'Unsupported PPTX item kind: {kind}')
-        shapes.append(shape)
+        return shape
+
+    shapes = [write(item) for item in tree(items)]
     parts[_PRES] = (f'<p:presentation {_NS}><p:sldMasterIdLst><p:sldMasterId id="2147483648" r:id="rId1"/>'
                     '</p:sldMasterIdLst><p:sldIdLst><p:sldId id="256" r:id="rId2"/></p:sldIdLst>'
                     f'<p:sldSz cx="{_emu(w)}" cy="{_emu(h)}"/><p:notesSz cx="6858000" cy="9144000"/></p:presentation>')
