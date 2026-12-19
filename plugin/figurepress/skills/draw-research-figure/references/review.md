@@ -23,7 +23,8 @@
 | 检查项 | 含义 |
 |---|---|
 | `outside_canvas` | 对象或路径超出页面 |
-| `text_overflow` | 估计文字所需宽高超过文字框 |
+| `text_overflow` | 估计文字超出文字框或表格单元格。场景和 PPTX 表格返回从 1 开始的 `row`、`column`，draw.io 返回单元格 ID |
+| `dataset_mismatch` | 同一页显式绑定的类别或数值不一致。核对 `dataset`、`index`、`field` 和 `copies`，PPTX 的 `/xlsx` 表示内嵌工作表 |
 | `missing_font` | 本机字体列表中没有指定的字体族 |
 | `overlap` | 文字可见范围或形状边框可能重叠 |
 | `edge_crossing` | 线段穿过无关节点内部 |

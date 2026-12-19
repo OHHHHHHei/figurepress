@@ -2,6 +2,7 @@
 
 from base64 import b64encode
 from html import escape
+import json
 from urllib.parse import quote
 from zlib import compressobj
 
@@ -33,7 +34,7 @@ def _bounds(points):
     return x, y, max(xs) - x or 1, max(ys) - y or 1
 
 
-def _chart_parts(item):
+def chart_parts(item):
     """Local coordinates shared by the SVG preview and draw.io's editable group."""
     w, h, values, labels = item["w"], item["h"], item["values"], item["labels"]
     title = item["text"]
@@ -68,7 +69,7 @@ def _chart_parts(item):
 
 def _parts(item):
     if item["kind"] == "chart":
-        yield from _chart_parts(item)
+        yield from chart_parts(item)
         return
     rows = item["rows"]
     cw, ch = item["w"] / len(rows[0]), item["h"] / len(rows)
@@ -120,9 +121,11 @@ def _mx_point(point, role=""):
 def _mx_edge(item, cell_id, parent):
     points = line_points(item) if item["kind"] == "line" else item["points"]
     style = (f'edgeStyle=none;noEdgeStyle=1;rounded=0;html=0;startArrow=none;'
-             f'endArrow={"block" if item["arrow"] else "none"};endFill=1;endSize=6;{_mx_paint(item)}')
+             f'endArrow={"block" if item["arrow"] else "none"};endFill=1;endSize=6;{_mx_paint(item)}{_mx_meta(item)}')
     if 'control' in item:
         style += 'curved=1;'
+    if item.get('route'):
+        style += 'fpRoute=orthogonal;'
     terminals = ""
     geometry = ""
     for field, terminal, port, point in (("from", "source", "exit", points[0]), ("to", "target", "entry", points[-1])):
@@ -153,6 +156,15 @@ def _mx_polygon(item, cell_id, parent):
     return _mx_vertex(cell_id, parent, f'shape=stencil({stencil});{_mx_paint(item)}', (x, y, w, h))
 
 
+def _mx_meta(item):
+    style = ''
+    if item.get('stack'):
+        style += 'fpStack=' + quote(item['stack'], safe='') + ';'
+    if item.get('binding'):
+        style += 'fpLink=' + quote(json.dumps(item['binding'], separators=(',', ':')), safe='') + ';'
+    return style
+
+
 def _mx_item(item, cell_id, parent):
     kind = item["kind"]
     if kind == "polyline" and item["closed"]:
@@ -168,7 +180,7 @@ def _mx_item(item, cell_id, parent):
         shapes = {"rect": "shape=rectangle;", "text": "text;", "roundRect": "shape=rectangle;rounded=1;arcSize=15;",
                   "ellipse": "shape=ellipse;", "diamond": "shape=rhombus;"}
         style = shapes[kind] + _mx_paint(item) + _mx_type(item)
-    return _mx_vertex(cell_id, parent, style, _box(item), _mx_label(item))
+    return _mx_vertex(cell_id, parent, style + _mx_meta(item), _box(item), _mx_label(item))
 
 
 def drawio_bytes(scene: dict) -> bytes:
@@ -184,8 +196,11 @@ def drawio_bytes(scene: dict) -> bytes:
             for member in item['children']:
                 write(member, cell_id)
         elif item['kind'] in ('chart', 'table'):
-            chunks.append(_mx_vertex(cell_id, parent, "group;", _box(item)))
+            chunks.append(_mx_vertex(cell_id, parent, "group;" + _mx_meta(item), _box(item)))
             for part, member in _parts(item):
+                link = member.pop('binding', None)
+                if link:
+                    member['binding'] = {**link, 'part': part}
                 chunks.append(_mx_item(member, f'p-{part}-{item["id"]}', cell_id))
         else:
             chunks.append(_mx_item(item, cell_id, parent))
@@ -284,6 +299,8 @@ def svg_bytes(scene: dict) -> bytes:
     for item in scene["items"]:
         # Keep only the semantics that plain SVG cannot express. Geometry stays editable in the SVG.
         meta = f'data-figurepress-kind="{item["kind"]}"'
+        if item.get('stack'):
+            meta += f' data-stack="{_attr(item["stack"])}"'
         if item['kind'] == 'text':
             meta += f' data-size="{_num(item["w"])} {_num(item["h"])}"'
         for end in ('from', 'to'):

@@ -92,9 +92,14 @@ def install(output):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', nargs='?', default=LOCAL, type=Path, help='Directory for the three plugin packages')
-    parser.add_argument('--install', action='store_true', help='Install or update all three local plugins')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--doctor', action='store_true', help='Check installed skills, MCP tools and versions')
+    action.add_argument('--install', action='store_true', help='Install or update all three local plugins')
     parser.add_argument('--python', default=Path(sys.executable), type=Path, help='Python executable for the MCP server')
     args = parser.parse_args()
+    if args.doctor:
+        from plugin_status import diagnose
+        sys.exit(diagnose(SOURCE))
     # Retain virtual-environment executables that are symlinks.
     python = args.python.expanduser().absolute()
     if not python.is_file():

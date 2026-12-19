@@ -6,7 +6,9 @@ FigurePress is a scientific illustration plugin for Codex, Antigravity, and Clau
 
 Lay out branches and joins, route around obstacles, and keep related objects in native groups. Compact components draw neural networks, feature maps, and scaled dot-product attention. A read-only check flags potential text overflow, overlaps, and paths through nodes.
 
-Search existing PPTX or draw.io files by text, edit multiple pages in one batch, and preview a selected area. When you move a node with FigurePress, the plugin adjusts attached straight lines and curved or bent paths that carry FigurePress connection metadata. If you drag nodes directly in PowerPoint, adjust freeform paths manually.
+Use one dataset for a table, a column chart, and text labels. Editing a linked value with FigurePress updates the other copies on that page, including the embedded Excel data in a PPTX slide. Quality checks flag inconsistent values and locate overflowing table cells. See the [rainfall scene](examples/rainfall.json).
+
+Search existing PPTX or draw.io files by text, edit multiple pages in one batch, and preview a selected area. When you move a node with FigurePress, the plugin adjusts attached straight lines and curved or bent paths that carry FigurePress connection metadata. Moving an obstacle reroutes affected automatic paths. If you drag nodes directly in PowerPoint, adjust freeform paths manually.
 
 Creation and editing run without desktop applications. Native previews and print-layout PDF exports use draw.io Desktop for diagrams and LibreOffice for slides.
 
@@ -39,6 +41,8 @@ With all three client CLIs installed, run the following command to install or up
 ```sh
 python3 scripts/package_plugins.py --install
 ```
+
+Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions, the drawing skill, and the tools available from freshly started MCP servers.
 
 [Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
 

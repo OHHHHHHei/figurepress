@@ -11,7 +11,7 @@ _URI = 'urn:figurepress:route:1'
 
 
 def extension(item, identifiers):
-    attributes = []
+    attributes = ['auto="orthogonal"'] if item.get('route') else []
     for key, end in (('from', 'source'), ('to', 'target')):
         if key in item:
             attributes.append(f'{end}="{identifiers[item[key]][0]}" {end}Side="{item[key+"Side"]}"')
@@ -40,7 +40,11 @@ def read_path(el, box):
     path = paths[0]
     ops = [tag(op) for op in path]
     curve = ops == ['moveTo', 'quadBezTo']
-    if not curve and (len(ops) < 3 or ops[0] != 'moveTo' or set(ops[1:]) != {'lnTo'}):
+    if len(ops) == 2 and not curve:
+        meta = binding(el)
+        if meta is None or not meta.get('auto'):
+            return None
+    if not curve and (len(ops) < 2 or ops[0] != 'moveTo' or set(ops[1:]) != {'lnTo'}):
         return None
     vertices = [point for op in path for point in op if tag(point) == 'pt']
     if len(vertices) != (3 if curve else len(ops)):
@@ -97,6 +101,8 @@ def move_path(el, path, ends):
         middle = [[v + (da+db)/2 for v, (da, db) in zip(path['control'], shifts)]]
     else:
         middle = [p[:] for p in path['via']]
+        if not middle:
+            return set_path(el, [a, b])
         for axis, (da, db) in enumerate(shifts):
             if abs(da-db) < 1e-6:
                 for point in middle:
@@ -106,11 +112,20 @@ def move_path(el, path, ends):
                     middle[0][axis] = a[axis]
                 if abs(end[axis]-middle[-1][axis]) < 0.001:
                     middle[-1][axis] = b[axis]
-    points = [[round(v*9525) for v in p] for p in [a, *middle, b]]
+    set_path(el, [a, *middle, b])
+
+
+def set_path(el, path, *, rebuild=False):
+    points = [[round(v*9525) for v in p] for p in path]
     x, y = map(min, zip(*points))
     w, h = max(p[0] for p in points)-x, max(p[1] for p in points)-y
     native = child(el, 'spPr', 'custGeom', 'pathLst', 'path')
     native.attrib.update(w=str(max(w, 1)), h=str(max(h, 1)))
+    if rebuild:
+        native[:] = []
+        for i in range(len(points)):
+            op = ET.SubElement(native, 'a:lnTo' if i else 'a:moveTo')
+            ET.SubElement(op, 'a:pt')
     vertices = [pt for op in native for pt in op if tag(pt) == 'pt']
     for pt, (px, py) in zip(vertices, points):
         pt.attrib.update(x=str(px-x), y=str(py-y))

@@ -21,3 +21,9 @@ Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selecte
 - `style` patches individual draw.io keys such as `fillColor`, `strokeColor`, `fontColor`, `fontSize` and `strokeWidth`. Set a key to `null` to restore its inherited value.
 - An edge's `source` and `target` take existing vertex IDs on that page. Moving a connected vertex keeps its attached edges. Use the endpoint fields when the connection itself changes.
 - The default deliverable is an edited `.drawio` copy. If the user requests an in-place edit, `output` can point to `source`. Ordinary XML and compressed pages use the same API. Inspect the edited page to confirm the changes or render an output preview for visual comparison.
+
+## Linked data and automatic routes
+
+Look for `binding` on generated objects. On a bound chart group, `{"id":"n-totals","data":[{"index":1,"value":8.8}]}` changes the first value. The index starts at 1. Edit a category with `label`. Editing a linked table cell or value label directly also updates the other copies on the same page and rescales the chart bars. Use plain text for bound labels. Conflicting values in a batch cancel the edit.
+
+Moving an endpoint or obstacle reroutes affected edges marked `route:"orthogonal"`. Supplying `via` or `control` switches that edge to manual routing. The `adjusted_connectors` field lists paths changed by the router.

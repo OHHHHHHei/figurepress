@@ -32,7 +32,7 @@
 - `label` 替换整个文本，可含换行，沿用各段开头的字体样式。单行公式用 `runs` 保留各段的 `italic` 和 `script`（`sub` 或 `super`）。只改样式时省略这两项。原生 Office 公式和自动字段不能直接用普通文本替换。
 - `style` 可设 `fill`、`stroke`、`strokeWidth`、`dashed`、`arrow`、`textColor`、`fontFamily`、`fontSize`、`bold`、`italic`、`align`。颜色用 `#RRGGBB`，描边和填充可设 `none`。对齐为 `left`、`center` 或 `right`。用一次调用传入多个对象的修改即可统一字体或箭头颜色。
 - 同一组内的原生直线连接器会随节点移动。用 `source` 或 `target` 绑定同组内未旋转的基本形状，设为 `null` 解除绑定。返回的 `adjusted_connectors` 列出随节点位置调整的连接线。FigurePress 导出的绑定曲线和折线保留连接信息。用 `edit_pptx` 移动或缩放节点时，插件同步更新路径。直接在 PowerPoint 中拖动时，自由曲线仍需手动调整。对于缺少绑定信息的旧文件，可在请求顶层设置 `infer_routes:true`（CLI 使用 `--infer-routes`），只恢复与同组唯一边中点吻合的开放曲线或折线端点。
-- 表格 `cells` 的行列从 1 开始。支持 `label`、`runs`、文字样式及背景色。合并区域访问左上角单元格。表格整体可设置文字样式。图表和图片可移动、缩放，保留嵌入数据。SmartArt、动画和图表工作簿内容不在编辑范围内。
+- 表格 `cells` 的行列从 1 开始。支持 `label`、`runs`、文字样式及背景色。合并区域访问左上角单元格。表格整体可设置文字样式。图表和图片可移动、缩放，保留嵌入数据。SmartArt、动画及任意外部工作簿不在编辑范围内。
 - 每条改动可指定 `slide` 覆盖顶层页码。一批改动只保存一次文件，任一项失败时不替换目标。在副本上用 `inspect_pptx` 加 `ids` 复查改动。
 
 ## 命令行
@@ -42,3 +42,11 @@ python3 plugin/figurepress/cli.py inspect-pptx examples/rainfall.pptx --slide 1 
 printf '%s\n' '[{"id":"4","x":68},{"id":"7","style":{"stroke":"#627083"}}]' > changes.json
 python3 plugin/figurepress/cli.py edit-pptx examples/rainfall.pptx --slide 1 --changes changes.json --output out/edited.pptx
 ```
+
+## 编辑绑定数据
+
+检查对象的 `binding`。例如对已绑定的图表执行 `{"id":"13","data":[{"index":1,"label":"A","value":8.8}]}`，将第一项数值改为 8.8。可单独给 `label` 或 `value`。带表头的表格中，数据项 1 对应表格第 2 行。直接修改 `cells` 或绑定文字的 `label` 也会触发同步。数据字段使用纯文本或数值。
+
+插件按当前幻灯片和数据集名称同步表格、标签、图表缓存及嵌入的 Excel 工作表。图表需保留 FigurePress 生成的单系列和工作表布局。同一批修改对同一数据项给出不同值时，整批取消。用 `validate_figure` 的 `dataset_mismatch` 检查外部编辑后的差异。
+
+带 `route:"orthogonal"` 的自动路径在端点或附近障碍物移动后会重新绕行。通过插件移动节点时，手动折线和曲线保留原有的端点跟随方式。

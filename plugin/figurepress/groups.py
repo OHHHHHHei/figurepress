@@ -2,6 +2,7 @@
 
 from dataclasses import dataclass
 from itertools import groupby
+from math import cos, radians, sin
 
 from layout import translate
 
@@ -16,6 +17,9 @@ class Frame:
     def point(self, point):
         x, y = point
         return self.x + x*self.sx, self.y + y*self.sy
+
+    def local(self, point):
+        return [(point[0]-self.x)/self.sx, (point[1]-self.y)/self.sy]
 
     def box(self, geo):
         x, y = self.point((geo['x'], geo['y']))
@@ -37,7 +41,13 @@ def bounds(item):
         if 'control' in item:
             points.append(item['control'])
     else:
-        return item['x'], item['y'], item['w'], item['h']
+        x, y, w, h = (item[k] for k in 'xywh')
+        if item.get('rotation'):
+            angle = radians(item['rotation'])
+            c, s = abs(cos(angle)), abs(sin(angle))
+            rw, rh = w*c + h*s, w*s + h*c
+            return x+(w-rw)/2, y+(h-rh)/2, rw, rh
+        return x, y, w, h
     xs, ys = zip(*points)
     return min(xs), min(ys), max(xs)-min(xs), max(ys)-min(ys)
 

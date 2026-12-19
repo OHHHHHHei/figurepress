@@ -16,6 +16,24 @@
 
 每个对象需要唯一字符串 `id` 和 `kind`。矩形类对象均用 `x`、`y`、`w`、`h` 定位。可选的 `defaults` 提供公共样式，每个对象可以覆盖 `fill`、`stroke`、`strokeWidth`、`textColor`、`fontFamily`、`fontSize`、`bold`、`italic`、`align`。颜色写作 `#RRGGBB`，背景和文字需要实色，填充与描边也可用 `none`。`align` 接收 `left`、`center` 或 `right`。显式换行用 `\n`。
 
+## 同一组数据画表格、柱状图和标签
+
+`datasets` 按名称保存等长的类别和非负数值数组。表格用 `headers` 设置两列表头，图表用 `text` 设置标题，文字标签用从 1 开始的 `index` 选定数据行，`field` 取 `value`（默认）或 `label`。同一个对象使用 `dataset` 时省略手写的行、数据或标签内容。
+
+```json
+{
+  "width": 600, "height": 300,
+  "datasets": {"weekly":{"labels":["A","B"],"values":[6.2,9.1]}},
+  "items": [
+    {"id":"readings","kind":"table","dataset":"weekly","headers":["Station","mm"],"x":15,"y":20,"w":220,"h":150},
+    {"id":"totals","kind":"chart","dataset":"weekly","x":260,"y":15,"w":300,"h":240},
+    {"id":"first","kind":"text","dataset":"weekly","index":1,"x":15,"y":200,"w":100,"h":40}
+  ]
+}
+```
+
+通过插件编辑 PPTX 或 draw.io 时，`binding` 标明对象的数据来源。修改一个表格数据单元格、绑定的文字或图表数据后，同页引用随之更新。旧文件没有绑定时仍独立编辑。不同文件、不同页和原始 JSON 分别保存。SVG、PNG 和 PDF 只呈现导出时的内容。
+
 ## 简写和自动排版
 
 同一场景可以混用简写与普通对象。简写在导出前展开，每个图元都能独立编辑。以下四项可放入 760 × 280 的场景。
@@ -38,7 +56,7 @@
 
 ## 分支、汇合和科研组件
 
-`graph` 默认沿一条轴排布。对有向无环图使用 `layout:"layered"`，按依赖关系分层，同层按输入顺序排列。`gap` 控制层间距，`siblingGap` 控制层内间距。支持 `direction:"vertical"`。普通 `line` 可用 `route:"orthogonal"` 绕开其他节点的矩形范围。分层图默认自动布线，给定 `via` 或 `control` 的边沿用手动路径。循环反馈可用普通布局和显式路径。
+`graph` 默认沿一条轴排布。对有向无环图使用 `layout:"layered"`，按依赖关系分层，同层按输入顺序排列。`gap` 控制层间距，`siblingGap` 控制层内间距。支持 `direction:"vertical"`。普通 `line` 可用 `route:"orthogonal"` 绕开其他节点的矩形范围。分层图默认自动布线，给定 `via` 或 `control` 的边沿用手动路径。使用插件移动端点或障碍物后，受影响的自动路线会重新计算，手工指定的路径保留手工布线方式。循环反馈可用普通布局和显式路径。
 
 ```json
 {"kind":"graph","id":"branch","layout":"layered","x":30,"y":25,"w":100,"h":40,
@@ -71,4 +89,4 @@
 
 输出文件与图中引用的素材重名时，会在写入前提示更换前缀。场景文件里的图片路径相对于该 JSON 文件。MCP 内联 `scene` 的图片路径相对于 `output` 的父目录。文字、形状或连接故意越界时仍可导出，对象 ID 会出现在返回的 `outside_canvas` 中。
 
-draw.io 中，通过 `from`、`to` 绑定的直线、折线和曲线都会跟随节点。PPTX 的直线使用原生连接线，带 `via` 或 `control` 的路径导出为可编辑的自由曲线以保留折点与弧度。使用 `edit_pptx` 移动绑定节点时会调整自由曲线端点，直接在 PowerPoint 界面拖动时需手动调整。
+draw.io 中，通过 `from`、`to` 绑定的直线、折线和曲线都会跟随节点。PPTX 的普通直线使用原生连接线，带 `route`、`via` 或 `control` 的路径导出为可编辑的自由曲线以保留折点与弧度。使用 `edit_pptx` 移动绑定节点时会调整自由曲线端点，直接在 PowerPoint 界面拖动时需手动调整。

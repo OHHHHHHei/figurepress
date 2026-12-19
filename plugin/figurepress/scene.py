@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fields import STYLE, _fields, _list, _number, _point, _size, _text
 from layout import expand
+from data_bindings import datasets, materialize
 from routing import route
 
 
@@ -227,12 +228,13 @@ def _endpoints(line, objects):
 
 
 def normalize(scene, base_dir=None):
-    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap'}, 'scene')
+    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets'}, 'scene')
     width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
     background = _color(scene.get('background', '#FFFFFF'), 'background', False)
     defaults = scene.get('defaults', {})
     _fields(defaults, STYLE, 'defaults')
     base = Path(base_dir) if base_dir is not None else Path.cwd()
+    sources = datasets(scene.get('datasets', {}))
     objects, groups = {}, set()
     for index, raw in enumerate(_list(scene.get('items'), 'items')):
         if not isinstance(raw, dict):
@@ -240,7 +242,10 @@ def normalize(scene, base_dir=None):
         try:
             local_groups = set()
             for parents, primitive in expand(raw):
+                primitive, link = materialize(primitive, sources)
                 item = _item(primitive, defaults, base)
+                if link:
+                    item['binding'] = link
                 if parents:
                     if any(g in objects or g in groups for g in parents):
                         raise ValueError('a native group and another object share an id')
@@ -258,7 +263,7 @@ def normalize(scene, base_dir=None):
     for item in objects.values():
         if item['kind'] == 'line':
             _endpoints(item, objects)
-            if item.pop('route', None):
+            if item.get('route'):
                 if obstacles is None:
                     obstacles = [obj for obj in objects.values() if obj['kind'] in BOXES]
                 route(item, obstacles, width, height)
