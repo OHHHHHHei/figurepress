@@ -18,6 +18,27 @@ from vector_export import svg_bytes
 
 @unittest.skipUnless(find_spec('cairosvg'), 'optional CairoSVG renderer')
 class PdfExportTest(unittest.TestCase):
+    @unittest.skipUnless(which('pdftoppm') and which('pdftotext'), 'Poppler utilities')
+    def test_fallback_matches_the_rendered_glyph_and_keeps_searchable_text(self):
+        from pdf_fonts import resolve
+
+        replacements = [(char, resolve(char, 'Arial')) for char in '站ℒ∑']
+        matches = [(char, family) for char, family in replacements if family and family != 'Arial']
+        if not matches:
+            self.skipTest('no alternate font for this sample')
+        for char, family in matches:
+            def render(font):
+                obj = dict(id='symbol', kind='text', x=5, y=5, w=100, h=100,
+                           fontSize=48, text=char, fontFamily=font)
+                return pdf_from_svg(svg_bytes(normalize(dict(width=110, height=110, items=[obj]))))
+
+            def pixels(pdf):
+                return subprocess.check_output(['pdftoppm', '-r', '96', '-gray', '-singlefile', '-'], input=pdf)
+
+            pdf = render('Arial')
+            self.assertEqual(pixels(pdf), pixels(render(family)))
+            self.assertIn(char, subprocess.check_output(['pdftotext', '-', '-'], input=pdf).decode())
+
     @unittest.skipUnless(which('pdfinfo') and which('pdfimages') and which('pdftotext'), 'Poppler utilities')
     def test_rainfall_page_keeps_its_dimensions_vector_shapes_and_searchable_data(self):
         figure = json.loads((ROOT / 'examples/rainfall.json').read_text(encoding='utf-8'))

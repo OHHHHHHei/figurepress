@@ -73,6 +73,40 @@ class LinkedDataTest(unittest.TestCase):
         self.edit('drawio', dict(id='n-total', label='8.5'))
         self.assertEqual(self.check('drawio'), [])
 
+    def test_drawio_missing_component_and_distorted_bar(self):
+        self.edit('drawio', dict(id='p-bar-0-bars', h=1))
+        self.assertEqual(self.check('drawio')[0]['ids'], ['p-bar-0-bars'])
+        path = Path(self.files['drawio'])
+        doc = ET.parse(path)
+        doc.find('.//root').remove(doc.find('.//mxCell[@id="p-value-0-bars"]'))
+        doc.write(path, encoding='utf-8')
+        self.assertIn('value-0', self.check('drawio')[0]['suggestion'])
+
+    def test_rebind_after_workbook_and_metadata_loss(self):
+        from xml_text import parse_xml, tag
+        path = Path(self.files['pptx'])
+        with ZipFile(path) as deck:
+            parts = {k: deck.read(k) for k in deck.namelist() if not k.endswith('.xlsx')}
+        for name in ('ppt/slides/slide1.xml', 'ppt/charts/chart3.xml', 'ppt/charts/_rels/chart3.xml.rels'):
+            doc = parse_xml(parts[name])
+            for parent in doc.iter():
+                for node in list(parent):
+                    if tag(node) in ('extLst', 'externalData', 'Relationship'):
+                        parent.remove(node)
+            parts[name] = ET.tostring(doc, encoding='utf-8')
+        with ZipFile(path, 'w') as deck:
+            for name, data in parts.items():
+                deck.writestr(name, data)
+        args = dict(source=str(path), checks=['dataset_mismatch'])
+        self.assertEqual(call_tool('validate_figure', args)['data_status'], 'unverifiable')
+        self.edit('pptx', dict(id='2', bind=dict(dataset='rain', role='table', count=2)),
+                  dict(id='3', bind=dict(dataset='rain', role='chart', count=2)))
+        self.edit('pptx', dict(id='2', cells=[dict(row=2, column=2, label='8.8')]))
+        chart = self.inspect('pptx', ids=['3'])[0]['data']
+        self.assertEqual(chart['values'][0], '8.8')
+        self.assertEqual(chart['values'], chart['workbook']['values'])
+        self.assertEqual(call_tool('validate_figure', args)['data_status'], 'consistent')
+
     def test_invalid_and_conflicting_input_leave_original_unchanged(self):
         for fmt, chart, total in [('pptx', '3', '4'), ('drawio', 'n-bars', 'n-total')]:
             with self.assertRaisesRegex(ValueError, 'conflicting'):

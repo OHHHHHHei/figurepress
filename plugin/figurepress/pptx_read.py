@@ -7,6 +7,7 @@ from urllib.parse import unquote
 from zipfile import BadZipFile, ZipFile
 
 from groups import Frame
+from pptx_charts import chart_data
 from pptx_data import metadata
 from pptx_format import paint_style, plain_text, read_text
 from pptx_routes import binding, read_path
@@ -201,8 +202,20 @@ def points(line):
 def inspect_pptx(source, slide=1, ids=None, *, query=None, fields=None, compact=False):
     source = Path(source).expanduser().resolve()
     with presentation(source) as (deck, paths, size):
-        shapes = index_shapes(read_part(deck, slide_path(paths, slide)))
-        selected = select(shapes, describe, 'shapes', summary=_summary, ids=ids, query=query, fields=fields, compact=compact)
+        part = slide_path(paths, slide)
+        shapes = index_shapes(read_part(deck, part))
+
+        def describe_with_data(ident, el, parent, name):
+            result = describe(ident, el, parent, name)
+            if result['kind'] == 'chart' and (not fields or 'data' in fields):
+                try:
+                    result['data'], _ = chart_data(deck, part, el, ident)
+                except (ValueError, BadZipFile, KeyError) as exc:
+                    result['data'] = {'unavailable': str(exc)}
+            return result
+
+        selected = select(shapes, describe_with_data, 'shapes', summary=_summary,
+                          ids=ids, query=query, fields=fields, compact=compact)
         result = dict(source=str(source), slide=slide, slide_count=len(paths), **selected)
         if size is not None:
             result.update(width=int(size.get('cx')) / 9525, height=int(size.get('cy')) / 9525)

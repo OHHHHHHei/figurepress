@@ -16,6 +16,24 @@
 
 每个对象需要唯一字符串 `id` 和 `kind`。矩形类对象均用 `x`、`y`、`w`、`h` 定位。可选的 `defaults` 提供公共样式，每个对象可以覆盖 `fill`、`stroke`、`strokeWidth`、`textColor`、`fontFamily`、`fontSize`、`bold`、`italic`、`align`。颜色写作 `#RRGGBB`，背景和文字需要实色，填充与描边也可用 `none`。`align` 接收 `left`、`center` 或 `right`。显式换行用 `\n`。
 
+## 增量编辑场景
+
+`edit_scene` 读取 `source`，保存 `output.json` 和所选格式。`output` 为文件名前缀，使用新前缀可保留原稿。所有输出以本次修改后的 JSON 为准，原生文件中的额外手工改动不会回写到场景。
+
+```json
+{
+  "source":"/work/rainfall.json",
+  "output":"/work/revised",
+  "changes":[
+    {"id":"station","dx":20,"fill":"#DAF2ED"},
+    {"id":"measurements","data":[{"index":1,"value":8.8}]}
+  ],
+  "formats":["drawio","pptx","svg","pdf"]
+}
+```
+
+按 ID 更新原字段，`null` 可移除可选字段。`x` 和 `y` 是绝对位置，`dx` 和 `dy` 是相对移动量。`repeat` 容器上的 `dx`、`dy` 保留原有重复间距含义。展开后的图元使用完整 ID，改动记在 `overrides` 中，保留原来的布局结构。对绑定对象用 `data` 修改共享数据。CLI 用 `edit-scene` 和 `--changes changes.json`，改动文件只含数组。
+
 ## 同一组数据画表格、柱状图和标签
 
 `datasets` 按名称保存等长的类别和非负数值数组。表格用 `headers` 设置两列表头，图表用 `text` 设置标题，文字标签用从 1 开始的 `index` 选定数据行，`field` 取 `value`（默认）或 `label`。同一个对象使用 `dataset` 时省略手写的行、数据或标签内容。
@@ -56,7 +74,7 @@
 
 ## 分支、汇合和科研组件
 
-`graph` 默认沿一条轴排布。对有向无环图使用 `layout:"layered"`，按依赖关系分层，同层按输入顺序排列。`gap` 控制层间距，`siblingGap` 控制层内间距。支持 `direction:"vertical"`。普通 `line` 可用 `route:"orthogonal"` 绕开其他节点的矩形范围。分层图默认自动布线，给定 `via` 或 `control` 的边沿用手动路径。使用插件移动端点或障碍物后，受影响的自动路线会重新计算，手工指定的路径保留手工布线方式。循环反馈可用普通布局和显式路径。
+`graph` 默认沿一条轴排布。对有向无环图使用 `layout:"layered"`，按依赖关系分层，同层按输入顺序排列。`gap` 控制层间距，`siblingGap` 控制层内间距。支持 `direction:"vertical"`。普通 `line` 可用 `route:"orthogonal"` 绕开其他节点的矩形范围。自动路径尽量避开已有线段并分配连接点。相同 `bus` 名的连线允许共用线段。`fromOffset`、`toOffset` 可指定连接点在边上的比例，范围为 0 到 1 之间，默认中点，分支可自动分配。分层图默认自动布线，给定 `via` 或 `control` 的边沿用手动路径。使用插件移动端点或障碍物后，受影响的自动路线会重新计算，手工指定的路径保留手工布线方式。循环反馈可用普通布局和显式路径。
 
 ```json
 {"kind":"graph","id":"branch","layout":"layered","x":30,"y":25,"w":100,"h":40,
@@ -80,7 +98,7 @@
 | `chart` | `labels`、`values` 等长，绘制一个非负数值系列的纵向柱状图。`text` 可设标题。PPTX 含原生图表和嵌入的 Excel 数据，draw.io 中可分别编辑柱形、数值和类别。 |
 | `image` | `src` 为本地 PNG 或 JPEG 路径，按 `w`、`h` 放置，应保留原图比例。如果有标注，另建文字对象。 |
 
-给 `text` 或形状标签添加上下标时，用 `runs` 按顺序写出单行文字。`script` 可取 `sub`（下标）或 `super`（上标），各段的 `italic` 可以覆盖对象的斜体设置。`text` 可省略，同时提供时应与各段拼接的文字一致。下面的损失函数在 draw.io 和 PPTX 中各保留为一个可编辑标签。导出 PDF 时要选择本机包含 `ℒ` 等所用符号的字体，此示例使用 STIX Two Text。
+给 `text` 或形状标签添加上下标时，用 `runs` 按顺序写出单行文字。`script` 可取 `sub`（下标）或 `super`（上标），各段的 `italic` 可以覆盖对象的斜体设置。`text` 可省略，同时提供时应与各段拼接的文字一致。下面的损失函数在 draw.io 和 PPTX 中各保留为一个可编辑标签。场景 PDF 按字符尝试本机可用的备用字体，`missing_glyphs` 列出仍缺失的字符，此示例使用 STIX Two Text。
 
 ```json
 {"id":"loss","kind":"text","x":20,"y":10,"w":100,"h":36,"fontFamily":"STIX Two Text",

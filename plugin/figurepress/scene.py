@@ -6,6 +6,7 @@ from pathlib import Path
 
 from fields import STYLE, _fields, _list, _number, _point, _size, _text
 from layout import expand
+from lanes import Lanes, allocate_ports
 from data_bindings import datasets, materialize
 from routing import route
 
@@ -16,7 +17,7 @@ SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
     'rect': {'stack'},
-    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route'},
+    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route', 'bus', 'fromOffset', 'toOffset'},
     'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
@@ -71,8 +72,21 @@ def _text_runs(raw, italic):
     return runs
 
 
-def port_position(item, side):
-    fx, fy = SIDES[side]
+def port_factors(item, side, offset=0.5):
+    if offset == 0.5:
+        return SIDES[side]
+    # Place the port on the outline, including for nonrectangular nodes.
+    depth = 0.0
+    if item.get('kind') == 'ellipse':
+        depth = 0.5 - math.sqrt(offset * (1-offset))
+    elif item.get('kind') == 'diamond':
+        depth = abs(offset-0.5)
+    fixed = depth if side in ('top', 'left') else 1-depth
+    return (fixed, offset) if side in ('left', 'right') else (offset, fixed)
+
+
+def port_position(item, side, offset=0.5):
+    fx, fy = port_factors(item, side, offset)
     return item['x'] + fx*item['w'], item['y'] + fy*item['h']
 
 
@@ -111,6 +125,16 @@ def _item(raw, defaults, base_dir):
                     w=_size(raw.get('w'), 'w'), h=_size(raw.get('h'), 'h'))
     if kind == 'line':
         item['arrow'] = _bool(raw.get('arrow', False), 'arrow')
+        if 'bus' in raw:
+            item['bus'] = _text(raw['bus'], 'bus')
+            if not item['bus'].strip():
+                raise ValueError('bus must be a nonempty name')
+        for end in ('from', 'to'):
+            if end+'Offset' in raw:
+                offset = _number(raw[end+'Offset'], end+'Offset')
+                if not 0 < offset < 1 or end not in raw:
+                    raise ValueError(f'{end}Offset requires a terminal and a fraction between 0 and 1')
+                item[end+'Offset'] = offset
         if 'route' in raw:
             if raw['route'] != 'orthogonal' or 'via' in raw or 'control' in raw:
                 raise ValueError('route must be orthogonal and cannot be combined with via or control')
@@ -224,17 +248,20 @@ def _endpoints(line, objects):
         else:
             auto = 'bottom' if dy >= 0 else 'top'
         side = line.setdefault(end + 'Side', auto)
-        line[f'x{index+1}'], line[f'y{index+1}'] = port_position(target, side)
+        line[f'x{index+1}'], line[f'y{index+1}'] = port_position(target, side, line.get(end+'Offset', 0.5))
 
 
 def normalize(scene, base_dir=None):
-    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets'}, 'scene')
+    _fields(scene, {'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets', 'overrides'}, 'scene')
     width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
     background = _color(scene.get('background', '#FFFFFF'), 'background', False)
     defaults = scene.get('defaults', {})
     _fields(defaults, STYLE, 'defaults')
     base = Path(base_dir) if base_dir is not None else Path.cwd()
     sources = datasets(scene.get('datasets', {}))
+    overrides = scene.get('overrides', {})
+    if not isinstance(overrides, dict):
+        raise ValueError('overrides must be keyed by expanded ID')
     objects, groups = {}, set()
     for index, raw in enumerate(_list(scene.get('items'), 'items')):
         if not isinstance(raw, dict):
@@ -242,6 +269,11 @@ def normalize(scene, base_dir=None):
         try:
             local_groups = set()
             for parents, primitive in expand(raw):
+                if overrides and primitive.get('id') in overrides:
+                    patch = overrides[primitive['id']]
+                    if not isinstance(patch, dict) or {'id', 'kind'} & patch.keys():
+                        raise ValueError('overrides must keep id and kind')
+                    primitive = {k: v for k, v in {**primitive, **patch}.items() if v is not None}
                 primitive, link = materialize(primitive, sources)
                 item = _item(primitive, defaults, base)
                 if link:
@@ -257,14 +289,22 @@ def normalize(scene, base_dir=None):
             groups.update(local_groups)
         except ValueError as exc:
             raise ValueError(f'items[{index}] ({raw.get("id", "?")}): {exc}') from exc
+    if overrides.keys() - objects.keys():
+        raise ValueError(f'unknown override IDs: {sorted(overrides.keys() - objects.keys())}')
     if 'snap' in scene:
         attach_ports(objects.values(), _size(scene['snap'], 'snap'))
-    obstacles = None
-    for item in objects.values():
-        if item['kind'] == 'line':
-            _endpoints(item, objects)
-            if item.get('route'):
-                if obstacles is None:
-                    obstacles = [obj for obj in objects.values() if obj['kind'] in BOXES]
-                route(item, obstacles, width, height)
+    lines = [item for item in objects.values() if item['kind'] == 'line']
+    for line in lines:
+        _endpoints(line, objects)
+    automatic = [line for line in lines if line.get('route')]
+    if automatic:
+        allocate_ports(automatic)
+        obstacles = [obj for obj in objects.values() if obj['kind'] in BOXES]
+        lanes = Lanes()
+        for line in lines:
+            if not line.get('route') and 'control' not in line:
+                lanes.reserve(line, line_points(line))
+        for line in automatic:
+            _endpoints(line, objects)
+            route(line, obstacles, width, height, lanes)
     return {'width': width, 'height': height, 'background': background, 'items': list(objects.values())}

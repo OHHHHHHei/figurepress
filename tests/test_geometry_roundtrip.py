@@ -39,6 +39,30 @@ class GeometryRoundTripTest(unittest.TestCase):
                 self.assertEqual(fixed['via'], [(160, 225)])
                 self.assertEqual(validate_figure(source=path, checks=['edge_crossing', 'detached_endpoint'])['issues'], [])
 
+    def test_parallel_routes_and_explicit_shared_bus(self):
+        first = dict(id='a', kind='line', x1=60, y1=40, x2=350, y2=160)
+        second = dict(id='b', kind='line', x1=60, y1=160, x2=350, y2=40)
+        scene = dict(width=420, height=200, items=[first, second])
+        first['via'], second['via'] = [[205, 40], [205, 160]], [[205, 160], [205, 40]]
+        self.assertIn('edge_overlap', validate_figure(scene=scene)['counts'])
+        for edge in scene['items']:
+            edge.pop('via')
+            edge['route'] = 'orthogonal'
+        for bus in (None, 'source'):
+            if bus:
+                first['bus'] = second['bus'] = bus
+            for path in render_figure(scene, self.stem)['files'].values():
+                self.assertFalse(validate_figure(source=path, checks=['edge_overlap'])['issues'])
+                lines = document_view(path)['items']
+                self.assertEqual(lines[0]['via'][0][0] == lines[1]['via'][0][0], bool(bus))
+
+    def test_fan_out_has_distinct_ports(self):
+        graph = dict(kind='graph', id='g', layout='layered', nodes=['A', 'B', 'C'], edges=[[1, 2], [1, 3]])
+        for path in render_figure(dict(width=400, height=200, items=[graph]), self.stem)['files'].values():
+            a, b = document_view(path)['items'][-2:]
+            self.assertNotEqual(a['y1'], b['y1'])
+            self.assertEqual(validate_figure(source=path, checks=['detached_endpoint'])['issues'], [])
+
     def test_stack_annotation_survives_export(self):
         scene = json.loads((ROOT/'examples/components.json').read_text(encoding='utf-8'))
         for path in render_figure(scene, self.stem, ['pptx', 'drawio', 'svg'])['files'].values():

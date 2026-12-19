@@ -27,9 +27,13 @@
 | `dataset_mismatch` | 同一页显式绑定的类别或数值不一致。核对 `dataset`、`index`、`field` 和 `copies`，PPTX 的 `/xlsx` 表示内嵌工作表 |
 | `missing_font` | 本机字体列表中没有指定的字体族 |
 | `overlap` | 文字可见范围或形状边框可能重叠 |
+| `missing_glyph` | 场景 PDF 的字体回退后仍然缺字。缺少 CairoSVG 时可能返回 `glyph_check` 能力提示 |
+| `edge_overlap` | 直线或折线共用超过 1 像素的线段。同名 `bus` 允许共用 |
 | `edge_crossing` | 线段穿过无关节点内部 |
 | `detached_endpoint` | 带绑定信息的端点缺少目标或偏离目标 |
 | `misalignment`、`uneven_spacing` | 至少三个相近的同尺寸节点可能未对齐或间距不一致 |
+
+`data_status` 为 `consistent`、`inconsistent` 或 `unverifiable`。`unverified_data` 列出未绑定的数据对象。缺少绑定或数据时，即使问题数为零，也不能据此认定各值一致。
 
 `counts` 给出各项总数。`issues` 默认最多返回 30 条，包含对象 ID、修改建议和部分参考参数。`truncated` 表示还有更多结果。`skipped` 列出缺少显式坐标等无法定位的对象。工具不修改文件。
 
@@ -43,7 +47,9 @@
 {"source":"/work/figure.pptx","slide":2,"ids":["4","7"],"padding":18,"width":1600,"output":"/work/detail.png"}
 ```
 
-PPTX 使用 LibreOffice 与 Poppler，draw.io 使用 draw.io Desktop，SVG 使用 resvg 或 rsvg-convert。draw.io 和 SVG 局部裁切还需要 Pillow。区域预览减少返回的图像范围，原生渲染器仍可能转换整份文档。
+`mode` 默认 `auto`。JSON 场景和 SVG 可用 `fast`，由 Python resvg 直接渲染目标像素区域。自动模式下，缺少内置渲染器时 SVG 可回退到命令行渲染。PPTX 和 draw.io 采用 `native` 模式，分别使用 LibreOffice 与 Poppler、draw.io Desktop，原生渲染器仍可能转换整份文档。draw.io 和外部 SVG 局部裁切还需要 Pillow。
+
+`figurepress_status` 返回当前进程的 `runtime_version`、磁盘的 `package_version`、工具和渲染能力。可以传入 `expected_version` 和当前客户端显示的 FigurePress 工具名列表 `client_tools` 以检查差异。`python3 scripts/package_plugins.py --doctor` 仅检查新进程，已断开的会话需要重新连接。
 
 ```sh
 python3 plugin/figurepress/cli.py inspect-pptx out/components.pptx --compact --query Fusion

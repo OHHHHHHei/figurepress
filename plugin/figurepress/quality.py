@@ -8,13 +8,14 @@ from pathlib import Path
 from fields import _list, _text
 from data_bindings import disagreements
 from spatial import BoxIndex, rect as _rect
-from text_checks import check_text, installed_fonts as _fonts
+from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
 from render import _line_extrema
+from lanes import Lanes
 from routing import crosses
 from scene import line_points, normalize, port_position
 
 
-CHECKS = ('outside_canvas', 'missing_font', 'text_overflow', 'overlap', 'edge_crossing',
+CHECKS = ('edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap', 'edge_crossing',
           'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
 
 
@@ -90,6 +91,7 @@ def _alignment(boxes, report):
 
 
 def _edges(items, boxes, index, enabled, report):
+    lanes = Lanes()
     for edge in items:
         if edge['kind'] not in ('line', 'polyline') or edge.get('closed'):
             continue
@@ -104,10 +106,16 @@ def _edges(items, boxes, index, enabled, report):
             x, y = edge['x'+i], edge['y'+i]
             side = edge.get(key+'Side')
             l, t, r, b = _rect(node)
-            distance = (math.dist((x, y), port_position(node, side)) if side else
+            distance = (math.dist((x, y), port_position(node, side, edge.get(key+'Offset', 0.5))) if side else
                         math.hypot(max(l-x, x-r, 0), max(t-y, y-b, 0)))
             if distance > 1:
                 report('detached_endpoint', [edge, node], 'Reconnect the endpoint.', terminal=key)
+        if 'edge_overlap' in enabled and 'control' not in edge:
+            points = edge['points'] if 'points' in edge else line_points(edge)
+            for other, length in lanes.conflicts(edge, points):
+                report('edge_overlap', [other, edge], 'Separate the paths or declare a shared bus.',
+                       length=round(length, 2))
+            lanes.reserve(edge, points)
         if 'edge_crossing' not in enabled:
             continue
         path = None
@@ -172,16 +180,37 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
                 report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
         if measure and (obj.get('text') or obj['kind'] == 'table'):
             check_text(obj, fonts, visible, report)
+    glyph_message = None
+    if 'missing_glyph' in enabled:
+        try:
+            for ident, family, chars in missing_glyphs(view['items']):
+                report('missing_glyph', [{'id': ident}], 'Install a font covering these characters before PDF export.',
+                       family=family, characters=chars)
+        except RuntimeError as exc:
+            glyph_message = str(exc)
     if 'dataset_mismatch' in enabled:
         _check_data(view.get('data', []), report)
+        for ident, message in view.get('data_errors', {}).items():
+            report('dataset_mismatch', [{'id': ident}], message)
     index = BoxIndex(visible.values()) if enabled & {'overlap', 'edge_crossing'} else None
     if 'overlap' in enabled:
         _overlaps(index, report)
     if enabled & {'misalignment', 'uneven_spacing'}:
         _alignment(boxes, report)
-    if enabled & {'edge_crossing', 'detached_endpoint'}:
+    if enabled & {'edge_overlap', 'edge_crossing', 'detached_endpoint'}:
         _edges(view['items'], boxes, index, enabled, report)
     result = dict(objects=len(view['items']), counts=dict(counts), issues=issues, truncated=sum(counts.values()) > limit)
+    if glyph_message:
+        result['glyph_check'] = glyph_message
+    if 'dataset_mismatch' in enabled:
+        if counts['dataset_mismatch']:
+            result['data_status'] = 'inconsistent'
+        elif view.get('data_unchecked') or not (view.get('data') or any(i.get('binding') for i in view['items'])):
+            result['data_status'] = 'unverifiable'
+        else:
+            result['data_status'] = 'consistent'
+        if view.get('data_unchecked'):
+            result['unverified_data'] = view['data_unchecked']
     if view.get('skipped'):
         result['skipped'] = view['skipped']
     if 'missing_font' in enabled and not fonts:

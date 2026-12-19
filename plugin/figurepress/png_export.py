@@ -17,7 +17,7 @@ def _renderer():
     return render, usvg.Tree, options
 
 
-def png_from_svg(svg: bytes, width: Optional[int] = None) -> bytes:
+def png_from_svg(svg: bytes, width: Optional[int] = None, *, crop=None) -> bytes:
     """Return a scene PNG at its intrinsic width or the specified width in pixels."""
     if width is not None and (type(width) is not int or width < 1):
         raise ValueError('PNG width must be a positive integer in pixels')
@@ -29,5 +29,9 @@ def png_from_svg(svg: bytes, width: Optional[int] = None) -> bytes:
     scale = width / intrinsic_width
     height = max(1, round(intrinsic_height * scale))
     # The binding expects the six coefficients in row-major affine order.
-    transform = (scale, 0, 0, 0, scale, 0)
+    left = top = 0
+    if crop:
+        left, top, right, bottom = crop
+        width, height = right-left, bottom-top
+    transform = (scale, 0, -left, 0, scale, -top)
     return bytes(render(tree, transform, bg_size=(width, height)))

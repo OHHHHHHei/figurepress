@@ -3,6 +3,7 @@
 from math import dist
 
 from groups import bounds
+from lanes import Lanes
 from routing import crosses, route
 from scene import line_points, port_position
 
@@ -13,7 +14,8 @@ def _nodes(view):
         if obj['kind'] in ('line', 'group', 'freeform') or 'w' not in obj:
             continue
         x, y, w, h = bounds(obj)
-        boxes[obj['id']] = dict(id=obj['id'], x=x, y=y, w=w, h=h)
+        kind = 'diamond' if obj['kind'] == 'rhombus' else obj['kind']
+        boxes[obj['id']] = dict(id=obj['id'], kind=kind, x=x, y=y, w=w, h=h)
     return boxes
 
 
@@ -30,22 +32,29 @@ def changed_paths(before, after):
     old, boxes = _nodes(before), _nodes(after)
     moved = [i for i in boxes if boxes[i] != old.get(i)]
     previous = {e['id']: e for e in before['items'] if e.get('route')}
+    lanes, pending = Lanes(), []
     for edge in after['items']:
+        if edge['kind'] != 'line' or 'control' in edge:
+            continue
         if edge.get('route') != 'orthogonal':
+            lanes.reserve(edge, line_points(edge))
             continue
         original = previous.get(edge['id'])
         path = line_points(edge)
         if original and line_points(original) == path and all(
                 edge.get(k) == original.get(k) and edge.get(k) not in moved for k in ('from', 'to')):
             if not any(_near(path, boxes[i]) or (i in old and _near(path, old[i])) for i in moved):
+                lanes.reserve(edge, path)
                 continue
+        pending.append((edge, path))
+    for edge, path in pending:
         line = edge.copy()
         line.pop('via', None)
         for key, n in [('from', '1'), ('to', '2')]:
             node = boxes.get(line.get(key))
             if node and line.get(key+'Side'):
-                line['x'+n], line['y'+n] = port_position(node, line[key+'Side'])
-        route(line, boxes.values(), after['width'], after['height'])
+                line['x'+n], line['y'+n] = port_position(node, line[key+'Side'], line.get(key+'Offset', 0.5))
+        route(line, boxes.values(), after['width'], after['height'], lanes)
         points = line_points(line)
         if len(points) != len(path) or any(dist(a, b) > 0.001 for a, b in zip(path, points)):
             yield edge['id'], [edge['frame'].local(p) for p in points]

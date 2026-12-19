@@ -1,53 +1,56 @@
 """Export the scene's SVG geometry and text to a one-page vector PDF."""
 
 from functools import lru_cache
-import os
-from pathlib import Path
-import sys
+from copy import copy
+
+from pdf_fonts import backend, font_runs
+
+
+def _layout_line(ctx, runs, anchor, x, y, cairo):
+    """Position all spans together so switching fonts preserves the line anchor."""
+    pieces = []
+    advance = 0
+    for run in runs:
+        family = run['font-family'].split(',')[0].strip('"\' ')
+        italic = run.get('font-style') == 'italic'
+        bold = run.get('font-weight') == 'bold'
+        y += float(run.get('dy', 0))
+        for face, text in font_runs(run.text or '', family, italic, bold):
+            part = copy(run)
+            part.text = text
+            part.pop('dy', None)
+            part.update({'font-family': face, 'text-anchor': 'start', 'y': str(y)})
+            pieces.append((advance, part))
+            ctx.select_font_face(face, cairo.FONT_SLANT_ITALIC if italic else cairo.FONT_SLANT_NORMAL,
+                                 cairo.FONT_WEIGHT_BOLD if bold else cairo.FONT_WEIGHT_NORMAL)
+            ctx.set_font_size(float(run['font-size']))
+            advance += sum(ctx.text_extents(char)[4] for char in text)
+    left = x - advance * {'middle': 0.5, 'end': 1}.get(anchor, 0)
+    for offset, part in pieces:
+        part['x'] = str(left + offset)
+        yield part
 
 
 @lru_cache(maxsize=1)
 def _renderer():
-    # A framework Python on Apple Silicon does not search Homebrew's lib directory.
-    key = 'DYLD_FALLBACK_LIBRARY_PATH'
-    original = os.environ.get(key)
-    brew = Path('/opt/homebrew/lib')
-    add_brew = sys.platform == 'darwin' and (brew / 'libcairo.dylib').is_file()
-    if add_brew:
-        os.environ[key] = os.pathsep.join(filter(None, (original, str(brew))))
-    try:
-        from cairosvg.surface import PDFSurface, cairo
-    except (ImportError, OSError) as exc:
-        raise RuntimeError('Scene PDF export requires CairoSVG in the plugin Python environment '
-                           'and the Cairo system library. Install with python -m pip install CairoSVG '
-                           'and, on macOS, brew install cairo.') from exc
-    finally:
-        if add_brew:
-            if original is None:
-                del os.environ[key]
-            else:
-                os.environ[key] = original
+    PDFSurface, cairo = backend()
 
     class FigureSurface(PDFSurface):
         def draw(self, node):
-            anchor = node.get('text-anchor')
-            # CairoSVG anchors each tspan independently. SVG anchors a whole line of relative runs together.
-            if node.tag == 'text' and node.get('data-figurepress-runs') == '1' and anchor in ('middle', 'end'):
+            if node.tag == 'text' and node.children:
+                anchor = node.get('text-anchor')
+                rich = node.get('data-figurepress-runs') == '1'
+                lines = [node.children] if rich else [[child] for child in node.children]
+                spans = []
                 self.context.save()
                 try:
-                    advance = 0
-                    for run in node.children:
-                        family = run['font-family'].split(',')[0].strip('"\' ')
-                        slant = cairo.FONT_SLANT_ITALIC if run.get('font-style') == 'italic' else cairo.FONT_SLANT_NORMAL
-                        weight = cairo.FONT_WEIGHT_BOLD if run.get('font-weight') == 'bold' else cairo.FONT_WEIGHT_NORMAL
-                        self.context.select_font_face(family, slant, weight)
-                        self.context.set_font_size(float(run['font-size']))
-                        advance += sum(self.context.text_extents(char)[4] for char in run.text)
-                        run['text-anchor'] = 'start'
+                    for line in lines:
+                        origin = node if rich else line[0]
+                        x, y = float(origin['x']), float(origin['y'])
+                        spans.extend(_layout_line(self.context, line, anchor, x, y, cairo))
                 finally:
                     self.context.restore()
-                node['x'] = str(float(node['x']) - advance * (0.5 if anchor == 'middle' else 1))
-                node['text-anchor'] = 'start'
+                node.children = spans
             super().draw(node)
 
     return FigureSurface.convert

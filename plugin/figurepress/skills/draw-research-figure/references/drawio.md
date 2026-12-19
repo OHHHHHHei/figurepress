@@ -27,3 +27,5 @@ Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selecte
 Look for `binding` on generated objects. On a bound chart group, `{"id":"n-totals","data":[{"index":1,"value":8.8}]}` changes the first value. The index starts at 1. Edit a category with `label`. Editing a linked table cell or value label directly also updates the other copies on the same page and rescales the chart bars. Use plain text for bound labels. Conflicting values in a batch cancel the edit.
 
 Moving an endpoint or obstacle reroutes affected edges marked `route:"orthogonal"`. Supplying `via` or `control` switches that edge to manual routing. The `adjusted_connectors` field lists paths changed by the router.
+
+To restore an explicit binding on an intact generated group, pass a change such as `{"id":"n-totals","bind":{"dataset":"weekly","role":"chart","count":3}}`. Use `table` for a two-column table, or `value` and `label` with a 1-based `index` for individual text. Group recovery uses the original FigurePress group and member IDs. Verify the intended source before linking. Run `validate_figure` to check missing parts and mismatched bar heights or baselines.

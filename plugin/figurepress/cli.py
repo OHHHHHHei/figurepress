@@ -25,7 +25,25 @@ def _validate(argv):
         parser.exit(1, f'figurepress: {exc}\n')
 
 
+def _edit_scene(argv):
+    from scene_edit import edit_scene
+    parser = argparse.ArgumentParser(prog='figurepress edit-scene')
+    parser.add_argument('source', type=Path)
+    parser.add_argument('--changes', required=True, type=Path, help='JSON array of changes by object ID')
+    parser.add_argument('--output', required=True, type=Path, help='Output stem for the JSON and rendered files')
+    parser.add_argument('--formats', nargs='+', choices=FORMATS)
+    args = parser.parse_args(argv)
+    try:
+        changes = json.loads(args.changes.read_text(encoding='utf-8'))
+        result = edit_scene(args.source, args.output, changes, args.formats)
+    except (OSError, ValueError, RuntimeError) as exc:
+        parser.exit(1, f'figurepress: {exc}\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def main():
+    if sys.argv[1:2] == ['edit-scene']:
+        return _edit_scene(sys.argv[2:])
     if sys.argv[1:2] == ['validate']:
         return _validate(sys.argv[2:])
     if len(sys.argv) > 1 and sys.argv[1] in ('inspect-drawio', 'edit-drawio', 'inspect-pptx', 'edit-pptx'):
@@ -61,7 +79,7 @@ def main():
             parser.exit(1, f'figurepress: {exc}\n')
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Use validate, inspect-drawio, edit-drawio, inspect-pptx or edit-pptx for native files. See each command with --help.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Use edit-scene, validate, inspect-drawio, edit-drawio, inspect-pptx or edit-pptx for native files. See each command with --help.')
     parser.add_argument('source', type=Path, help='scene.json, reference.svg, or a saved .drawio/.pptx for PDF export')
     parser.add_argument('--from-svg', action='store_true', help='interpret the input as SVG (automatic for .svg)')
     parser.add_argument('--output', required=True, type=Path, help='output filename stem, e.g. out/figure')

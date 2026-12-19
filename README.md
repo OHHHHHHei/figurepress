@@ -10,6 +10,8 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 修改已有 PPTX 或 draw.io 文件时，可以按文字查找对象，一次修改多个页面，再预览指定区域。用插件移动节点时，绑定的直线和带有 FigurePress 连接信息的曲线、折线会一起调整。移动障碍物时，受影响的自动折线会重新绕行。直接在 PowerPoint 里拖动节点时，自由曲线需要手动调整。
 
+保留场景 JSON 后，可以按对象 ID 修改文字、位置和共享数据，一次更新多种格式。自动布线会为同一节点的多条连线分配连接点，并尽量避开已经占用的路径。场景 PDF 会为中文和数学符号选择本机可用的备用字体。
+
 生成和编辑文件无需启动桌面应用。按已保存文档的打印布局预览和导出 PDF 时，draw.io 使用 draw.io Desktop，PPTX 使用 LibreOffice。
 
 [科研组件示例](examples/components.json) · [降水观测样图](examples/rainfall.drawio) · [矢量 PDF](output/pdf/rainfall.pdf)
@@ -20,6 +22,12 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 ```sh
 python3 plugin/figurepress/cli.py examples/rainfall.json --output out/rainfall --formats drawio pptx svg
+```
+
+例如把 `[{"id":"station","dx":20}]` 保存为 `changes.json`，运行下面的命令会将第一个节点右移 20 像素，并写出新的场景 JSON 和图稿。已经在原生文件中完成的手工修改需要用对应的原生编辑工具保留。
+
+```sh
+python3 plugin/figurepress/cli.py edit-scene examples/rainfall.json --changes changes.json --output out/revised --formats drawio pptx svg
 ```
 
 输入也可以是支持的 SVG 文件。要加上快速 PNG 或矢量 PDF，在 Python 3.10 或更新版本的环境中安装相应依赖。PDF 还需要系统的 Cairo 库。
@@ -42,7 +50,7 @@ codex plugin add figurepress@figurepress-tools
 python3 scripts/package_plugins.py --install
 ```
 
-运行 `python3 scripts/package_plugins.py --doctor` 可以核对本地插件版本、绘图 Skill 和新启动的 MCP 服务提供的工具。
+运行 `python3 scripts/package_plugins.py --doctor` 可以核对本地插件版本、绘图 Skill 和新启动的 MCP 服务提供的工具。要核对当前会话，请调用 `figurepress_status`。场景 JSON 和 SVG 默认使用内置渲染器快速预览，PPTX 和 draw.io 预览使用原生文档。
 
 [查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
 
