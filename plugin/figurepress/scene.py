@@ -87,9 +87,19 @@ def port_factors(item, side, offset=0.5):
     return (fixed, offset) if side in ('left', 'right') else (offset, fixed)
 
 
+def rotate_point(x, y, angle, cx, cy):
+    """Rotate a point clockwise in screen coordinates around a pivot."""
+    radians = math.radians(angle)
+    c, s = math.cos(radians), math.sin(radians)
+    return cx + c*(x-cx) - s*(y-cy), cy + s*(x-cx) + c*(y-cy)
+
+
 def port_position(item, side, offset=0.5):
     fx, fy = port_factors(item, side, offset)
-    return item['x'] + fx*item['w'], item['y'] + fy*item['h']
+    x, y = item['x'] + fx*item['w'], item['y'] + fy*item['h']
+    if item.get('rotation'):
+        return rotate_point(x, y, item['rotation'], item['x'] + item['w']/2, item['y'] + item['h']/2)
+    return x, y
 
 
 def line_points(line):

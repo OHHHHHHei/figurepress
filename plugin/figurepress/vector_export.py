@@ -189,7 +189,7 @@ def _mx_item(item, cell_id, parent):
         # mxGraph supplies the ';base64' part itself. A literal semicolon would split the style.
         uri = f'data:{item["mime"]},{b64encode(item["data"]).decode("ascii")}'
         style = (f'shape=image;imageAspect=0;imageBackground={item["fill"]};imageBorder={item["stroke"]};'
-                 f'strokeWidth={_num(item["strokeWidth"])};image={uri};')
+                 f'strokeWidth={_num(item["strokeWidth"])};image={uri};{_mx_rotation(item)}')
     else:
         shapes = {"rect": "shape=rectangle;", "text": "text;", "roundRect": "shape=rectangle;rounded=1;arcSize=15;",
                   "ellipse": "shape=ellipse;", "diamond": "shape=rhombus;"}
@@ -286,21 +286,14 @@ def _svg_item(item):
         return f'<{tag} points="{points}" {stroke} fill="{fill if item.get("closed") else "none"}"{marker}/>'
     x, y, w, h = _box(item)
     if kind in ("table", "chart"):
-        children = "".join(_svg_item({key: value for key, value in child.items() if key != 'rotation'})
-                            for _, child in _parts(item))
-        result = f'<g transform="translate({_num(x)} {_num(y)})">{children}</g>'
-        if item.get('rotation'):
-            result = f'<g transform="rotate({_num(item["rotation"])} {_num(x + w / 2)} {_num(y + h / 2)})">{result}</g>'
-        return result
+        children = "".join(_svg_item(child) for _, child in _parts(item))
+        return f'<g transform="translate({_num(x)} {_num(y)})">{children}</g>'
     box = f'x="{_num(x)}" y="{_num(y)}" width="{_num(w)}" height="{_num(h)}"'
     if kind == "image":
         uri = f'data:{item["mime"]};base64,{b64encode(item["data"]).decode("ascii")}'
         background = f'<rect {box} fill="{fill}"/>' if fill != "none" else ""
         border = f'<rect {box} fill="none" {stroke}/>' if color != "none" else ""
-        result = f'{background}<image {box} preserveAspectRatio="none" xlink:href="{uri}"/>{border}'
-        if item.get('rotation'):
-            result = f'<g transform="rotate({_num(item["rotation"])} {_num(x + w / 2)} {_num(y + h / 2)})">{result}</g>'
-        return result
+        return f'{background}<image {box} preserveAspectRatio="none" xlink:href="{uri}"/>{border}'
     paint = f'fill="{fill}" {stroke}'
     if kind == "ellipse":
         shape = f'<ellipse cx="{_num(x + w / 2)}" cy="{_num(y + h / 2)}" rx="{_num(w / 2)}" ry="{_num(h / 2)}" {paint}/>'
@@ -313,11 +306,7 @@ def _svg_item(item):
     else:
         radius = f' rx="{_num(min(w, h) * 0.15)}"' if kind == "roundRect" else ""
         shape = f'<rect {box}{radius} {paint}/>'
-    result = shape + _svg_text(item)
-    if item.get('rotation'):
-        cx, cy = x + w / 2, y + h / 2
-        result = f'<g transform="rotate({_num(item["rotation"])} {_num(cx)} {_num(cy)})">{result}</g>'
-    return result
+    return shape + _svg_text(item)
 
 
 def svg_bytes(scene: dict) -> bytes:
@@ -333,6 +322,10 @@ def svg_bytes(scene: dict) -> bytes:
     for item in scene["items"]:
         # Keep only the semantics that plain SVG cannot express. Geometry stays editable in the SVG.
         meta = f'data-figurepress-kind="{item["kind"]}"'
+        if item.get('rotation'):
+            x, y, width, height = _box(item)
+            pivot = f'{_num(x + width/2)} {_num(y + height/2)}'
+            meta += f' transform="rotate({_num(item["rotation"])} {pivot})"'
         if item.get('bus'):
             meta += f' data-bus="{_attr(item["bus"])}"'
         if item.get('stack'):

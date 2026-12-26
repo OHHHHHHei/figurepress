@@ -7,11 +7,51 @@ import shutil
 import subprocess
 import sys
 
+if __package__:
+    from .plugin_status import diagnose, missing_renderers
+else:
+    from plugin_status import diagnose, missing_renderers
+
 
 ROOT = Path(__file__).resolve().parents[1]
 SOURCE = ROOT / 'plugin' / 'figurepress'
 LOCAL = Path.home() / '.local' / 'share' / 'figurepress' / 'plugins'
 PLUGIN = 'figurepress@figurepress-tools'
+
+
+def _bootstrap(python, *, install=False):
+    command = [str(python), str(SOURCE / 'cli.py'), 'bootstrap']
+    if install:
+        command.append('--install')
+    return json.loads(subprocess.check_output(command, text=True))
+
+
+def select_runtime(requested=None):
+    """Use a working renderer without installing packages into the user's Python."""
+    if requested is not None:
+        status = _bootstrap(requested)
+        if missing := missing_renderers(status):
+            print(f"Selected Python lacks {', '.join(missing)}. Run --doctor for details.", file=sys.stderr)
+        return requested
+
+    executable = Path('Scripts/python.exe' if sys.platform == 'win32' else 'bin/python')
+    private = LOCAL.parent / 'venv'
+    candidates = (Path(sys.executable), ROOT / '.venv' / executable, private / executable)
+    for candidate in dict.fromkeys(candidates):
+        if candidate.is_file() and not missing_renderers(_bootstrap(candidate)):
+            return candidate
+
+    if sys.version_info < (3, 10):
+        raise SystemExit('Automatic renderer setup requires Python 3.10+. Use --python for a custom runtime.')
+    python = private / executable
+    if not python.is_file():
+        subprocess.run([sys.executable, '-m', 'venv', str(private)], check=True)
+    status = _bootstrap(python, install=True)
+    if status.get('error'):
+        raise SystemExit(status['error'])
+    if missing := missing_renderers(status):
+        raise SystemExit(' '.join(status['missing'][name] for name in missing))
+    return python
 
 
 def write_json(path, data):
@@ -93,17 +133,18 @@ if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('output', nargs='?', default=LOCAL, type=Path, help='Directory for the three plugin packages')
     action = parser.add_mutually_exclusive_group()
-    action.add_argument('--doctor', action='store_true', help='Check installed skills, MCP tools and versions')
-    action.add_argument('--install', action='store_true', help='Install or update all three local plugins')
-    parser.add_argument('--python', default=Path(sys.executable), type=Path, help='Python executable for the MCP server')
+    action.add_argument('--doctor', action='store_true', help='Check installed skills, tools, versions and renderers')
+    action.add_argument('--install', action='store_true', help='Prepare renderers and install all three plugins')
+    parser.add_argument('--python', type=Path, help='Use this MCP Python without installing dependencies')
     args = parser.parse_args()
     if args.doctor:
-        from plugin_status import diagnose
         sys.exit(diagnose(SOURCE))
     # Retain virtual-environment executables that are symlinks.
-    python = args.python.expanduser().absolute()
-    if not python.is_file():
-        parser.error(f'Python executable not found: {python}')
+    requested = args.python.expanduser().absolute() if args.python else None
+    if requested and not requested.is_file():
+        parser.error(f'Python executable not found: {requested}')
+    python = select_runtime(requested) if args.install else (requested or Path(sys.executable))
+    print(f'MCP Python · {python}', flush=True)
     output = args.output.expanduser().absolute()
     package(output, python)
     if args.install:

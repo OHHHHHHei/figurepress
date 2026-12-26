@@ -5,6 +5,7 @@ from pathlib import Path
 from zipfile import BadZipFile
 
 from data_bindings import comparable, datasets, key
+from scene import BOXES
 
 
 def line_fields(obj, geometry):
@@ -52,6 +53,8 @@ class NativePage:
         self.names[name] = ident
         try:
             item = read_item()
+            if item['kind'] == 'group' and item.get('rotation'):
+                raise ValueError('rotated native group')
             item['id'] = name
             if obj.get('stack'):
                 item['stack'] = obj['stack']
@@ -81,50 +84,110 @@ class NativePage:
             self.copies[key(link, index, 'label')].append(label)
             self.copies[key(link, index, 'value')].append(str(value))
 
-    def _resolve_data(self, original):
+    def _resolve_dataset(self, name, count, original):
         # A manual edit may affect only one of several copies of a shared
         # value. With a known base, one distinct new value is unambiguous.
-        for name, count in self.counts.items():
-            data = dict(labels=[], values=[])
-            for index in range(1, count+1):
-                for column, field in enumerate(('label', 'value')):
-                    entry = name, index, field
-                    values = {comparable(entry, text) for text in self.copies[entry]}
-                    if index <= len(original.get(name, [])):
-                        old = comparable(entry, str(original[name][index-1][column]))
-                        if len(values) != 1:
-                            values.discard(old)
-                        if not values:
-                            values.add(old)
+        data = dict(labels=[], values=[])
+        for index in range(1, count+1):
+            for column, field in enumerate(('label', 'value')):
+                entry = name, index, field
+                values = {comparable(entry, text) for text in self.copies[entry]}
+                if index <= len(original.get(name, [])):
+                    old = comparable(entry, str(original[name][index-1][column]))
                     if len(values) != 1:
-                        raise ValueError(f'{name}[{index}].{field}: missing or conflicting copies {self.copies[entry]}')
-                    value = values.pop()
-                    if field == 'value':
-                        value = int(value) if value == int(value) else float(value)
-                    data[field+'s'].append(value)
-            self.scene.setdefault('datasets', {})[name] = data
+                        values.discard(old)
+                    if not values:
+                        values.add(old)
+                if len(values) != 1:
+                    raise ValueError(f'{name}[{index}].{field}: missing or conflicting copies {self.copies[entry]}')
+                value = values.pop()
+                if field == 'value':
+                    value = int(value) if value == int(value) else float(value)
+                data[field+'s'].append(value)
+        return data
+
+    @staticmethod
+    def _local_name(name, prefix):
+        if not name.startswith(prefix):
+            raise ValueError(f'{name!r} is outside its native group')
+        return name[len(prefix):]
+
+    def _local_items(self, failed):
+        """Resolve parent groups before children, even when cells are out of order."""
+        known = set(self.names.values())
+        children = defaultdict(list)
+        for ident, (parent, _) in self.objects.items():
+            # draw.io layer IDs are not shapes and act as page roots.
+            children[parent if parent in known else None].append(ident)
+
+        accepted = {}
+
+        def visit(parent, prefix):
+            for ident in children.pop(parent, []):
+                item = self.objects[ident][1].copy()
+                if item.get('dataset') in failed:
+                    self.problem(ident, failed[item['dataset']])
+                    continue
+                full_name = item['id']
+                try:
+                    for field in ('id', 'stack'):
+                        if field in item:
+                            item[field] = self._local_name(item[field], prefix)
+                except ValueError as exc:
+                    self.problem(ident, exc)
+                    continue
+                accepted[ident] = prefix, item
+                if item['kind'] == 'group':
+                    visit(ident, full_name + '-')
+
+        visit(None, '')
+        for parent, orphans in children.items():
+            for ident in orphans:
+                self.problem(ident, f'Unavailable parent group {parent!r}')
+        return accepted
+
+    def _assemble(self, failed):
+        # Resolve terminals only after all supported boxes are known.
+        accepted = self._local_items(failed)
+        boxes = {ident: prefix + item['id'] for ident, (prefix, item) in accepted.items()
+                 if item['kind'] in BOXES}
+        for ident, (prefix, item) in accepted.items():
+            try:
+                for field in ('from', 'to'):
+                    if field in item:
+                        target = item[field]
+                        if target not in boxes:
+                            raise ValueError(f'Unavailable {field} endpoint {target!r}')
+                        item[field] = self._local_name(boxes[target], prefix)
+            except ValueError as exc:
+                self.problem(ident, exc)
+                continue
+            parent = self.objects[ident][0]
+            group = accepted[parent][1] if parent in accepted else self.scene
+            group['items'].append(item)
+
+    def _prune_empty_groups(self, group):
+        for item in group['items']:
+            if item['kind'] == 'group':
+                self._prune_empty_groups(item)
+        group['items'] = [item for item in group['items'] if item['kind'] != 'group' or item['items']]
 
     def finish(self, original, partial=False):
         if self.issues and not partial:
             return None, self.issues
-        try:
-            self._resolve_data(datasets(original))
-            names = {key: item['id'] for key, (_, item) in self.objects.items()}
-            for ident, (parent, item) in self.objects.items():
-                group = self.objects[parent][1] if parent in self.objects else self.scene
-                prefix = group['id']+'-' if 'id' in group else ''
-                for field in ('from', 'to'):
-                    if field in item:
-                        item[field] = names[item[field]]
-                for field in ('id', 'from', 'to', 'stack'):
-                    if field in item:
-                        if not item[field].startswith(prefix):
-                            raise ValueError(f'{field} {item[field]!r} is outside its native group')
-                        item[field] = item[field][len(prefix):]
-                group['items'].append(item)
-        except (KeyError, ValueError) as exc:
-            self.problem('page', exc)
-        if self.issues and not partial:
+        original = datasets(original)
+        failed = {}
+        for name, count in self.counts.items():
+            try:
+                data = self._resolve_dataset(name, count, original)
+                self.scene.setdefault('datasets', {})[name] = data
+            except ValueError as exc:
+                failed[name] = str(exc)
+        self._assemble(failed)
+        self._prune_empty_groups(self.scene)
+        if not self.scene['items'] and not self.issues:
+            self.problem('page', 'No editable objects on this page')
+        if not self.scene['items'] or (self.issues and not partial):
             return None, self.issues
         return self.scene, self.issues
 

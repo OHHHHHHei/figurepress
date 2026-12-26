@@ -11,6 +11,11 @@ def _load(path):
     return json.loads(path.read_text(encoding='utf-8'))
 
 
+def missing_renderers(status):
+    """Scene exports are checked separately from optional desktop applications."""
+    return [name for name in ('scene_png', 'scene_pdf') if not status['capabilities'].get(name)]
+
+
 def _codex():
     home = Path(os.getenv('CODEX_HOME', Path.home()/'.codex'))
     cache = home/'plugins/cache/figurepress-tools/figurepress'
@@ -61,6 +66,8 @@ def diagnose(source):
             issues = []
             if not status:
                 issues.append('runtime diagnostics unavailable')
+            elif missing := missing_renderers(status):
+                issues.append('missing renderers ' + ', '.join(missing))
             if version != expected:
                 issues.append(f'expected {expected}')
             if not (folder/'skills/draw-research-figure/SKILL.md').is_file():
@@ -71,7 +78,7 @@ def diagnose(source):
             state = ', '.join(issues) if issues else 'OK'
             print(f'{name} · {version} · {len(tools)} MCP tools · {state} · {folder}')
             if status:
-                print('  Fresh process · ' + ', '.join(k for k, v in status['capabilities'].items() if v))
+                print(f"  {status['python']} · " + ', '.join(k for k, v in status['capabilities'].items() if v))
                 for hint in status['missing'].values():
                     print(f'  {hint}')
             problems += bool(issues)

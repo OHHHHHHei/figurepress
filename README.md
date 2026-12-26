@@ -44,13 +44,15 @@ codex plugin marketplace add "$(pwd)"
 codex plugin add figurepress@figurepress-tools
 ```
 
-三个客户端的命令行工具都已安装时，运行下面的命令即可统一安装或更新本地插件。每个包都包含 MCP 服务和绘图 Skill，默认使用运行脚本的 Python 环境。省略 `--install` 可只打包。更新后重启客户端。
+安装好三个客户端的命令行工具后，运行下面的命令即可同时更新 MCP 服务和绘图 Skill。安装脚本会查找支持 PNG 和 PDF 的 Python 环境，优先使用当前环境和仓库的 `.venv`。如果都缺少依赖，脚本会在用户目录下为 FigurePress 创建或复用独立环境并安装渲染包。自动安装依赖需要 Python 3.10 或更新版本，系统仍需提供 Cairo。
+
+用 `--python` 指定解释器可保留自己的依赖配置。省略 `--install` 可只打包。更新后重新连接插件或重启客户端。
 
 ```sh
 python3 scripts/package_plugins.py --install
 ```
 
-运行 `python3 scripts/package_plugins.py --doctor` 可以核对本地插件版本、绘图 Skill 和新启动的 MCP 服务提供的工具。要核对当前会话，请调用 `figurepress_status`。场景 JSON 和 SVG 默认使用内置渲染器快速预览，PPTX 和 draw.io 预览使用原生文档。
+运行 `python3 scripts/package_plugins.py --doctor` 可核对各客户端的插件版本、绘图 Skill、MCP 工具和实际使用的 Python。新进程缺少场景 PNG 或 PDF 渲染能力时，检查会报告缺项并返回非零状态。用 `figurepress_status` 查看当前会话的状态。
 
 [查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
 
@@ -58,7 +60,9 @@ python3 scripts/package_plugins.py --install
 
 ## 原生文件回写与格式转换
 
-v0.9.0 可以读取 FigurePress 生成的 PPTX 或 draw.io 页面，恢复为可编辑的场景 JSON。支持的分组、连线、公式、表格、单系列柱状图、旋转图形和 draw.io 起点箭头会保留为原生对象。手动修改后，用 `inspect-changes` 查看稳定对象 ID 的差异，用 `sync-scene` 将支持的修改写回新场景并重新生成其他格式。无法可靠判断的对象会列在 `issues` 中。MCP 和命令行入口共用格式校验，三方合并会返回基础值和数据行冲突详情。
+v0.9.1 可以把 FigurePress 生成的 PPTX 或 draw.io 页面恢复为可编辑的场景 JSON。分组、连线、公式、表格、单系列柱状图和旋转图形会保留为可编辑对象。导入 draw.io 起点箭头时，连接端口和折点会随方向一起反转。无法恢复的对象和依赖它们的连线会列在 `issues` 中，其他对象仍可导入。
+
+手动修改后，用 `inspect-changes` 按对象 ID 查看位置、尺寸、样式和数据变化，用 `sync-scene` 写回新场景。没有改动时也能重新导出。三方合并按字段和数据单元格分别判断冲突，数值比较保留微小差异。遇到导入问题或合并冲突时，回写会停止并报告原因。
 
 ```sh
 python3 plugin/figurepress/cli.py import-figure figure.pptx --output out/imported --formats drawio

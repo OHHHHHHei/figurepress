@@ -34,6 +34,21 @@ def _style(obj):
     return result
 
 
+def _reverse_edge(fields):
+    """Normalize a start-only arrow to a target arrow, retaining the same path."""
+    for left, right in (('from', 'to'), ('fromSide', 'toSide'), ('fromOffset', 'toOffset'),
+                        ('x1', 'x2'), ('y1', 'y2')):
+        start, end = fields.pop(left, None), fields.pop(right, None)
+        if start is not None:
+            fields[right] = start
+        if end is not None:
+            fields[left] = end
+    for path in ('via', 'points'):
+        if path in fields:
+            fields[path] = fields[path][::-1]
+    fields['arrow'] = True
+
+
 def _edge(obj):
     style = obj['style']
     if obj['label']:
@@ -43,17 +58,6 @@ def _edge(obj):
     if start_arrow and end_arrow:
         raise ValueError('edges with arrows at both ends are unsupported')
     fields = line_fields(obj, obj['geometry'])
-    if start_arrow:
-        # FigurePress stores one arrow at the target. Reverse a start-only
-        # draw.io edge so its editable direction and arrow remain equivalent.
-        for left, right in (('from', 'to'), ('fromSide', 'toSide'),
-                            ('fromOffset', 'toOffset'), ('x1', 'x2'), ('y1', 'y2')):
-            fields[left], fields[right] = fields.get(right), fields.get(left)
-            if fields[left] is None:
-                fields.pop(left)
-            if fields[right] is None:
-                fields.pop(right)
-        fields['arrow'] = True
     for key, port in [('from', 'exit'), ('to', 'entry')]:
         if key not in fields:
             continue
@@ -66,6 +70,8 @@ def _edge(obj):
             if side is None:
                 raise ValueError(f'unsupported {port} port {xy}')
             fields[key+'Side'] = side
+    if start_arrow:
+        _reverse_edge(fields)
     return {**_style(obj), **fields}
 
 
@@ -122,6 +128,8 @@ def _item(obj, cell):
 
 def _composite(obj, parts):
     result = obj['geometry'].copy()
+    if float(obj['style'].get('rotation', 0)):
+        result['rotation'] = float(obj['style']['rotation']) % 360
     if 'axes' in parts:
         count = sum(k.startswith('bar-') for k in parts)
         expected = {'axes'} | {f'{k}-{i}' for i in range(count) for k in ('bar', 'value', 'label')}
