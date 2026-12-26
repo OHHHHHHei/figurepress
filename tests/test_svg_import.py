@@ -62,9 +62,35 @@ class SvgReferenceTest(unittest.TestCase):
         self.assertEqual((label['align'], label['text'], label['fontSize']), ('right', 'Read & report', 18))
         self.assertAlmostEqual(label['x']+label['w']-4, 100)
 
+    def test_rotated_label_stays_with_shape_in_new_and_legacy_exports(self):
+        scene = normalize(dict(width=200, height=120, items=[
+            dict(id='node', kind='roundRect', x=40, y=30, w=80, h=30, rotation=25,
+                 runs=[{'text': 'P'}, {'text': 'i', 'script': 'sub'}])]))
+        exported = svg_bytes(scene).decode()
+        legacy = '''<svg width="200" height="120">
+            <g id="n-node" data-figurepress-kind="roundRect"><g transform="rotate(25 80 45)">
+            <rect x="40" y="30" width="80" height="30" rx="5"/>
+            <text x="80" y="45">Pi</text></g></g></svg>'''
+        for xml in (exported, legacy):
+            item, = read_svg(xml)['items']
+            self.assertEqual((item['id'], item['kind'], item['text']), ('node', 'roundRect', 'Pi'))
+            self.assertEqual((item['x'], item['y'], item['w'], item['h'], item['rotation']), (40, 30, 80, 30, 25))
+        self.assertEqual(read_svg(exported)['items'][0]['runs'], scene['items'][0]['runs'])
+
+    def test_rotation_respects_translated_pivot_and_ports(self):
+        scene = read_svg('''<svg width="200" height="120"><g transform="translate(20,10)">
+            <g transform="rotate(90 40 40)">
+            <rect id="box" x="30" y="30" width="40" height="20"/>
+            <line x1="70" y1="40" x2="90" y2="40"/></g></g></svg>''')
+        box, line = scene['items']
+        self.assertEqual((box['x'], box['y'], box['rotation']), (40, 50, 90))
+        self.assertEqual((line['from'], line['fromSide']), ('box', 'right'))
+        self.assertAlmostEqual(line['x2'], 60)
+        self.assertAlmostEqual(line['y2'], 100)
+
     def test_unsupported_visible_content_is_reported(self):
         for xml, expected in [('<style>text{fill:red}</style>', 'style'), ('<path d="M 0 0 C 1 2 3 4 5 6"/>', 'path'),
-                              ('<text style="fill:red">hi</text>', 'style'), ('<g transform="rotate(80)"/>', 'transform'),
+                              ('<text style="fill:red">hi</text>', 'style'), ('<g transform="skewX(80)"/>', 'transform'),
                               ('<line marker-end="url(#missing)" />', 'marker'), ('<rect fill="url(#grad)"/>', 'color')]:
             with self.subTest(xml=xml), self.assertRaisesRegex(ValueError, expected):
                 read_svg(f'<svg width="120" height="120">{xml}</svg>')

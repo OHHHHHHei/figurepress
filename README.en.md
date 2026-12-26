@@ -44,13 +44,15 @@ codex plugin marketplace add "$(pwd)"
 codex plugin add figurepress@figurepress-tools
 ```
 
-With all three client CLIs installed, run the following command to install or update all three local plugins. Each package includes the MCP server and drawing skill and uses the Python environment running the script. Omit `--install` to build packages only. Restart the clients after updating.
+With all three client CLIs installed, run the following command to update the MCP server and drawing skill for all three clients. The installer looks for PNG and PDF support in the current Python environment and the repository’s `.venv`. If needed, it creates or reuses a dedicated FigurePress environment in your home directory and installs the rendering packages there. Automatic setup requires Python 3.10 or later and a system Cairo library.
+
+Use `--python` to select your own interpreter and manage its dependencies yourself. Omit `--install` to build packages only. Reconnect the plugin or restart the clients after updating.
 
 ```sh
 python3 scripts/package_plugins.py --install
 ```
 
-Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions, the drawing skill, and the tools available from freshly started MCP servers. Call `figurepress_status` in a client to check its current connection. Previews use in-process rendering for JSON scenes and SVGs, and native document rendering for PPTX and draw.io.
+Run `python3 scripts/package_plugins.py --doctor` to check plugin versions, drawing skills, MCP tools and the Python interpreter configured for each client. It reports missing scene PNG or PDF support in fresh processes and exits with a nonzero status. Call `figurepress_status` to check the current connection.
 
 [Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
 
@@ -58,7 +60,9 @@ Run `python3 scripts/package_plugins.py --doctor` to check local plugin versions
 
 ## Native writeback and format conversion
 
-v0.9.0 can read a FigurePress-generated PPTX or draw.io page back into an editable scene JSON. Supported groups, connectors, formulas, tables, single-series column charts, rotated shapes, and draw.io start arrows remain native objects. After manual edits, use `inspect-changes` to review stable object IDs and `sync-scene` to write supported changes into a new scene and regenerate another format. Objects that cannot be identified reliably are listed in `issues`. MCP and CLI entry points share format validation, and three-way merges return base values and row-level data conflicts.
+v0.9.1 can read a FigurePress-generated PPTX or draw.io page back into editable scene JSON. Supported groups, connectors, formulas, tables, single-series column charts and rotated shapes stay editable. The importer reverses both ports and waypoints for draw.io start arrows. It lists unsupported objects and their dependent connectors in `issues` and keeps the remaining objects.
+
+Use `inspect-changes` to review position, size, style and data changes by object ID. Use `sync-scene` to write a new scene and regenerate formats, even when nothing changed. Three-way merges compare individual fields and data cells, preserving small numeric differences. Import issues block writeback, and merge conflicts include the original and edited values.
 
 ```sh
 python3 plugin/figurepress/cli.py import-figure figure.pptx --output out/imported --formats drawio

@@ -52,7 +52,7 @@ def _apply(scene, changes):
     expanded = {obj['id']: obj for raw in items for _, obj in expand(raw)}
     sources = datasets(scene.get('datasets', {}))
     updated, writes, links = {}, [], {}
-    for change in _list(changes, 'changes'):
+    for change in changes:
         if not isinstance(change, dict):
             raise ValueError('each change must be an object')
         fields = change.copy()
@@ -92,12 +92,17 @@ def edit_scene(source, output, changes, formats=None):
     source = Path(source).expanduser().resolve()
     if source.suffix.lower() != '.json':
         raise ValueError('source must be a FigurePress scene JSON file')
+    scene, _ = load_scene(source)
+    return apply_revision(scene, source.parent, output, _list(changes, 'changes'), formats)
+
+
+def apply_revision(scene, origin, output, changes, formats):
+    """Apply a diff to a loaded scene. An empty sync still produces the requested files."""
     stem = Path(output).expanduser().resolve()
     if stem.suffix.lower() == '.json':
         stem = stem.with_suffix('')
-    scene, _ = load_scene(source)
-    updated = _apply(scene, changes)
-    return write_revision(scene, source.parent, stem, formats, updated)
+    updated = _apply(scene, changes) if changes else []
+    return write_revision(scene, origin, stem, formats, updated)
 
 
 def write_revision(scene, origin, stem, formats, updated):

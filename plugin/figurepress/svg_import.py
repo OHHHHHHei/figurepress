@@ -6,7 +6,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 
-from scene import attach_ports
+from scene import attach_ports, rotate_point
 
 
 SVG = 'http://www.w3.org/2000/svg'
@@ -15,7 +15,7 @@ NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
 PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', SPACE}
 GEOMETRY = {
     'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'},
-    'g': {'transform', 'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side', 'data-bus', 'data-from-offset', 'data-to-offset'},
+    'g': {'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side', 'data-bus', 'data-from-offset', 'data-to-offset'},
     'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background'}, 'circle': {'cx', 'cy', 'r'},
     'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y', 'data-figurepress-runs'},
     'line': {'x1', 'y1', 'x2', 'y2', 'marker-end', 'stroke-dasharray'},
@@ -293,6 +293,37 @@ def _restore_group(el, parts, scale):
     return item
 
 
+def _transform(value, scale, dx, dy):
+    match = re.fullmatch(r'\s*(translate|rotate)\s*\(([^()]*)\)\s*', value)
+    args = _numbers(match[2]) if match else []
+    if match and match[1] == 'translate' and len(args) in (1, 2):
+        return dx + args[0]*scale, dy + (args[1]*scale if len(args) == 2 else 0), None
+    if match and match[1] == 'rotate' and len(args) in (1, 3):
+        cx, cy = args[1:] if len(args) == 3 else (0, 0)
+        return dx, dy, (args[0], dx + cx*scale, dy + cy*scale)
+    raise _problem(f'Unsupported SVG transform {value!r}. Flatten transforms to coordinates')
+
+
+def _rotate(item, angle, cx, cy):
+    """Boxes keep editable dimensions. Paths store their rotated coordinates."""
+    def point(x, y):
+        return list(rotate_point(x, y, angle, cx, cy))
+
+    if 'w' in item:
+        hw, hh = item['w']/2, item['h']/2
+        x, y = point(item['x'] + hw, item['y'] + hh)
+        item.update(x=x-hw, y=y-hh, rotation=(item.get('rotation', 0) + angle) % 360)
+        return
+    for x, y in [('x1', 'y1'), ('x2', 'y2')]:
+        if x in item:
+            item[x], item[y] = point(item[x], item[y])
+    for field in ('via', 'points'):
+        if field in item:
+            item[field] = [point(*p) for p in item[field]]
+    if 'control' in item:
+        item['control'] = point(*item['control'])
+
+
 def scene_from_svg(path) -> dict:
     """Read a local SVG and return a raw scene accepted by FigurePress normalization."""
     data = Path(path).read_bytes()
@@ -333,6 +364,25 @@ def scene_from_svg(path) -> dict:
         items.append(item)
 
     def walk(el, inherited, dx, dy):
+        # Older exports nested the rotation inside the semantic shape group.
+        # Rejoin its label and shape before rotating the resulting single object.
+        if (el.get('data-figurepress-kind') and 'transform' not in el.attrib and len(el) == 1
+                and _tag(el[0]) == 'g' and set(el[0].attrib) == {'transform'}):
+            wrapper = el[0]
+            el.set('transform', wrapper.get('transform'))
+            el[:] = list(wrapper)
+        transform = el.get('transform')
+        if transform is None or _tag(el) not in GEOMETRY or el is root:
+            visit(el, inherited, dx, dy)
+            return
+        dx, dy, rotation = _transform(transform, scale, dx, dy)
+        start = len(items)
+        visit(el, inherited, dx, dy)
+        if rotation:
+            for item in items[start:]:
+                _rotate(item, *rotation)
+
+    def visit(el, inherited, dx, dy):
         nonlocal background
         tag = _tag(el)
         if tag in META:
@@ -344,16 +394,9 @@ def scene_from_svg(path) -> dict:
             return
         if tag not in GEOMETRY or (tag == 'svg' and el is not root):
             raise _problem(f'Unsupported SVG element <{tag}> (id={el.get("id", "")!r})')
-        _check(el, PAINT | GEOMETRY[tag])
+        _check(el, PAINT | GEOMETRY[tag] | ({'transform'} if tag != 'svg' else set()))
         style = {**inherited, **{k: v for k, v in el.attrib.items() if k in PAINT}}
         if tag in ('svg', 'g'):
-            if transform := el.get('transform'):
-                m = re.fullmatch(r'\s*translate\(([^()]*)\)\s*', transform)
-                values = _numbers(m[1]) if m else []
-                if len(values) not in (1, 2):
-                    raise _problem(f'Unsupported SVG transform {transform!r}. Flatten transforms to coordinates')
-                dx += values[0] * scale
-                dy += values[1] * scale if len(values) == 2 else 0
             start = len(items)
             for child in el:
                 walk(child, style, dx, dy)
