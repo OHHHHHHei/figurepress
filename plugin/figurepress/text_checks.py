@@ -2,6 +2,7 @@
 
 from functools import lru_cache
 import math
+import os
 import shutil
 import subprocess
 import unicodedata
@@ -12,6 +13,10 @@ from fields import SCRIPT_SCALE, _bool, _size, _text, _text_runs
 @lru_cache(maxsize=1)
 def installed_fonts():
     tool = shutil.which('fc-list')
+    if not tool and os.name == 'posix':
+        # Desktop clients often omit Homebrew from PATH. Use the same font
+        # metrics for files opened from the app and from a terminal.
+        tool = shutil.which('fc-list', path='/opt/homebrew/bin:/usr/local/bin:/usr/bin')
     if not tool:
         return {}
     result = subprocess.run([tool, '-f', r'%{family}\t%{file}\t%{style}\n'], capture_output=True, text=True)

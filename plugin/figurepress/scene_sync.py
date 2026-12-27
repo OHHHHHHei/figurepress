@@ -171,6 +171,28 @@ def _merge_data(base, current, native):
     return merged, conflicts
 
 
+def _remove_reflow_moves(before, local, incoming, current, directory):
+    """Distinguish a sibling's automatic displacement from an authored position edit."""
+    shared = [(ident, axis) for ident, fields in incoming.items() for axis in ('x', 'y')
+              if axis in fields and axis in local.get(ident, {})]
+    if not shared:
+        return
+
+    # Keep every current edit except size changes. If the coordinate returns to
+    # its base value, resizing alone accounts for the apparent local move.
+    overrides = current.get('overrides', {}).copy()
+    for ident, fields in local.items():
+        sizes = {k: before[ident][k] for k in ('w', 'h') if k in fields}
+        if sizes:
+            overrides[ident] = {**overrides.get(ident, {}), **sizes}
+    if overrides == current.get('overrides', {}):
+        return
+    fixed = _snapshot(dict(current, overrides=overrides), directory)
+    for ident, axis in shared:
+        if _same(axis, fixed[ident][axis], before[ident][axis]):
+            del local[ident][axis]
+
+
 def merge_scene(base, current, native, output, formats=None):
     """Three-way merge native edits and current JSON edits over a common base."""
     base_raw, base_path = load_scene(base)
@@ -181,6 +203,8 @@ def merge_scene(base, current, native, output, formats=None):
     local, current_issues = _scene_changes(before, now, base_data, current_raw.get('datasets', {}), 'current JSON')
     incoming, native_issues, _ = _native_changes(before, base_raw, native)
     issues = current_issues + native_issues
+    if not issues:
+        _remove_reflow_moves(before, local, incoming, current_raw, current_path.parent)
     changes, conflicts = [], []
     for ident, incoming_fields in incoming.items():
         existing = local.get(ident, {})

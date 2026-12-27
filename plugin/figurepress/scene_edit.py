@@ -44,6 +44,12 @@ def _patch(item, fields, original):
             item[name] = value
 
 
+def _expanded_items(scene, sources):
+    theme = scene_theme(scene)
+    sizing = Sizing(scene.get('defaults', {}), scene.get('overrides', {}), sources)
+    return {obj['id']: obj for raw in scene['items'] for _, obj in expand(raw, theme, sizing)}
+
+
 def _apply(scene, changes):
     if not isinstance(scene, dict):
         raise ValueError('source must be a JSON scene object')
@@ -52,12 +58,11 @@ def _apply(scene, changes):
     if any(not isinstance(i, dict) or not isinstance(i.get('id'), str) for i in items):
         raise ValueError('each scene object requires an id')
     roots = {obj['id']: obj for obj in items}
-    theme = scene_theme(scene)
-    defaults = scene.get('defaults', {})
     sources = datasets(scene.get('datasets', {}))
-    sizing = Sizing(defaults, scene.get('overrides', {}), sources)
-    expanded = {obj['id']: obj for raw in items for _, obj in expand(raw, theme, sizing)}
+    expanded = _expanded_items(scene, sources)
     updated, writes, links = {}, [], {}
+    moves = []
+    layout_changed = False
     for change in changes:
         if not isinstance(change, dict):
             raise ValueError('each change must be an object')
@@ -75,14 +80,25 @@ def _apply(scene, changes):
                 raise ValueError('data edits require a linked object')
             links[ident] = dict(dataset=name, role=original['kind'], count=len(sources[name]))
             writes.append(dict(id=ident, data=fields.pop('data')))
+        target = roots.get(ident)
+        if fields and target is None:
+            target = scene.setdefault('overrides', {}).setdefault(ident, {})
+            position = {k: fields.pop(k) for k in ('x', 'y', 'dx', 'dy') if k in fields}
+            if position:
+                moves.append((ident, position))
         if fields:
-            # Generated objects keep their stable expanded ID without flattening the layout.
-            target = roots.get(ident)
-            if target is None:
-                target = scene.setdefault('overrides', {}).setdefault(ident, {})
             _patch(target, fields, original)
+            layout_changed = True
     for (name, index, field), text in updates_for(writes, links).items():
         scene['datasets'][name][field+'s'][index-1] = text if field == 'label' else json.loads(text)
+    # A resized sibling or longer label moves the layout origin of a generated child.
+    # Resolve absolute coordinates against the new geometry, in the original edit order.
+    if moves and (layout_changed or writes):
+        expanded = _expanded_items(scene, datasets(scene.get('datasets', {})))
+    for ident, position in moves:
+        if ident not in expanded:
+            raise ValueError(f'unknown scene ID {ident!r} after layout')
+        _patch(scene['overrides'][ident], position, expanded[ident])
     return list(updated)
 
 
