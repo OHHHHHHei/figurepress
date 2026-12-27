@@ -7,9 +7,11 @@ from tempfile import TemporaryDirectory
 
 from data_bindings import datasets, updates_for
 from fields import _list, _number, _text
-from layout import expand
+from layout import expand, root_items
+from composition import Sizing
 from render import render_figure
 from scene_schema import load_scene
+from themes import scene_theme
 
 
 def _patch(item, fields, original):
@@ -45,12 +47,16 @@ def _patch(item, fields, original):
 def _apply(scene, changes):
     if not isinstance(scene, dict):
         raise ValueError('source must be a JSON scene object')
-    items = _list(scene.get('items'), 'items')
+    items = root_items(scene)
+    scene['items'] = items
     if any(not isinstance(i, dict) or not isinstance(i.get('id'), str) for i in items):
         raise ValueError('each scene object requires an id')
     roots = {obj['id']: obj for obj in items}
-    expanded = {obj['id']: obj for raw in items for _, obj in expand(raw)}
+    theme = scene_theme(scene)
+    defaults = scene.get('defaults', {})
     sources = datasets(scene.get('datasets', {}))
+    sizing = Sizing(defaults, scene.get('overrides', {}), sources)
+    expanded = {obj['id']: obj for raw in items for _, obj in expand(raw, theme, sizing)}
     updated, writes, links = {}, [], {}
     for change in changes:
         if not isinstance(change, dict):
@@ -87,25 +93,25 @@ def _rebase(item, old, new):
         _rebase(child, old, new)
 
 
-def edit_scene(source, output, changes, formats=None):
+def edit_scene(source, output, changes, formats=None, *, review=None):
     """Write a revised JSON scene and render all requested formats from that revision."""
     source = Path(source).expanduser().resolve()
     if source.suffix.lower() != '.json':
         raise ValueError('source must be a FigurePress scene JSON file')
     scene, _ = load_scene(source)
-    return apply_revision(scene, source.parent, output, _list(changes, 'changes'), formats)
+    return apply_revision(scene, source.parent, output, _list(changes, 'changes'), formats, review=review)
 
 
-def apply_revision(scene, origin, output, changes, formats):
+def apply_revision(scene, origin, output, changes, formats, *, review=None):
     """Apply a diff to a loaded scene. An empty sync still produces the requested files."""
     stem = Path(output).expanduser().resolve()
     if stem.suffix.lower() == '.json':
         stem = stem.with_suffix('')
     updated = _apply(scene, changes) if changes else []
-    return write_revision(scene, origin, stem, formats, updated)
+    return write_revision(scene, origin, stem, formats, updated, review=review)
 
 
-def write_revision(scene, origin, stem, formats, updated):
+def write_revision(scene, origin, stem, formats, updated, *, review=None):
     """Save a revision alongside its exports, keeping relative assets usable."""
     target = Path(str(stem)+'.json')
     if origin != target.parent:
@@ -116,7 +122,7 @@ def write_revision(scene, origin, stem, formats, updated):
     with TemporaryDirectory(dir=target.parent, prefix='.figurepress-') as folder:
         staged = Path(folder)/target.name
         staged.write_text(json.dumps(scene, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
-        result = render_figure(scene, stem, formats, target.parent)
+        result = render_figure(scene, stem, formats, target.parent, review=review)
         staged.replace(target)
     result['files']['json'] = str(target)
     result['updated'] = updated

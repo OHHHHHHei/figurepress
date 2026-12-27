@@ -20,8 +20,8 @@ def metadata(el):
             continue
         obj = child(ext, 'object')
         attrs = {k: v for k, v in obj.items() if not k.startswith('xmlns')}
-        result = {key: attrs.pop(name) for name, key in
-                  [('stack', 'stack'), ('sceneId', 'scene_id'), ('sceneKind', 'scene_kind')] if name in attrs}
+        names = {'stack': 'stack', 'sceneId': 'scene_id', 'sceneKind': 'scene_kind', 'figureRole': 'role'}
+        result = {key: attrs.pop(name) for name, key in names.items() if name in attrs}
         if 'dataset' in attrs:
             for name in ('index', 'count'):
                 if name in attrs:
@@ -38,6 +38,8 @@ def bind(el, spec):
         link['sceneId'] = previous['scene_id']
     if 'stack' in previous:
         link['stack'] = previous['stack']
+    if 'role' in previous:
+        link['figureRole'] = previous['role']
     role = link['role']
     target = {'chart': 'chart', 'table': 'tbl'}.get(role)
     if target:

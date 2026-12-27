@@ -4,6 +4,8 @@ from collections import defaultdict, deque
 from heapq import heappop, heappush
 from math import inf
 
+from fields import is_guide
+
 
 def layered(nodes, edges, origin, direction, gap, sibling_gap):
     """Use longest-path ranks and input order for siblings. Explicit routes take precedence."""
@@ -157,6 +159,8 @@ def route(line, boxes, width, height, lanes=None):
             if box['id'] == line.get('to') and 'toOffset' in line:
                 goal = _boundary(goal, line['toSide'], box)
         else:
+            if is_guide(box):
+                continue
             if any(x < px < x+w and y < py < y+h for px, py in (start, goal)):
                 continue  # A panel enclosing an endpoint is not an obstacle.
             distance = min(max(x-px, px-x-w, y-py, py-y-h) for px, py in (start, goal))

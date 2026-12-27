@@ -4,7 +4,13 @@
 
 FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插件，也可以在命令行使用。给出研究流程、场景描述或支持的 SVG 参考图，就能生成可编辑的 draw.io 和 PowerPoint/WPS 文件，并导出 SVG、矢量 PDF 和 PNG。
 
-插件可以自动排列分支和汇合节点、绕开障碍、保留原生分组，还能用简短的描述画神经网络、特征图和注意力模块。质量检查会提示可能溢出的文字、重叠的图元和穿过节点的连线。
+画新图时，插件先判断读者需要看出什么，再决定如何组织证据。[48 个设计案例](plugin/figurepress/skills/draw-research-figure/references/design.md)按对照、路径、对应、尺度、时间、空间、证据和数量分组。[视觉与配色](plugin/figurepress/skills/draw-research-figure/references/visual.md)说明怎样用线型、文字和颜色表达差异。可以按类别数，从 [5,813 张论文图的统计](bench/palettes/README.md)中挑选常用色对或整套填色。例如[边筛选示例](examples/edge-filter.json)固定节点位置，用虚线和一种强调色标出被移除的边。旧场景沿用原来的默认样式。
+
+需要更多参考时，可以按图型、布局、视觉风格或宽高比[检索两个 GitHub 图库](plugin/figurepress/skills/draw-research-figure/references/galleries.md)。首次检索下载所选公开索引，关键词只在本机匹配。绘图和查阅内置案例可以离线完成。
+
+模型通过 MCP 生成或修改场景时，可以在同一次回复里看到预览和排版提示。给出最终栏宽后，插件还会估算印刷字号，标出过小的字和过重的底色。预览需要 resvg 和支持图片的客户端。
+
+插件可以按内容排列各行各列，为长标签扩大节点，自动调整画布、绕开障碍并保留原生分组。[空洞卷积示例](examples/dilation.json)固定采样点数量和网格尺度，展示采样间距如何改变覆盖范围。
 
 一组数据可以同时用于表格、柱状图和文字标签。用插件修改其中一处，同页绑定的数据会一起更新，包括 PPTX 内嵌的 Excel 数据。质量检查可以找出数值不一致的地方，并标出可能放不下文字的表格单元格。见[降水观测场景](examples/rainfall.json)。
 
@@ -22,6 +28,7 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 ```sh
 python3 plugin/figurepress/cli.py examples/rainfall.json --output out/rainfall --formats drawio pptx svg
+python3 plugin/figurepress/cli.py validate examples/edge-filter.json --target-width-mm 85
 ```
 
 例如把 `[{"id":"station","dx":20}]` 保存为 `changes.json`，运行下面的命令会将第一个节点右移 20 像素，并写出新的场景 JSON 和图稿。已经在原生文件中完成的手工修改需要用对应的原生编辑工具保留。
@@ -60,7 +67,7 @@ python3 scripts/package_plugins.py --install
 
 ## 原生文件回写与格式转换
 
-v0.9.1 可以把 FigurePress 生成的 PPTX 或 draw.io 页面恢复为可编辑的场景 JSON。分组、连线、公式、表格、单系列柱状图和旋转图形会保留为可编辑对象。导入 draw.io 起点箭头时，连接端口和折点会随方向一起反转。无法恢复的对象和依赖它们的连线会列在 `issues` 中，其他对象仍可导入。
+FigurePress 可以把生成的 PPTX 或 draw.io 页面恢复为可编辑的场景 JSON。分组、图元角色、虚线边框、连线、公式、表格、单系列柱状图和旋转图形会保留为可编辑对象。导入 draw.io 起点箭头时，连接端口和折点会随方向一起反转。无法恢复的对象和依赖它们的连线会列在 `issues` 中，其他对象仍可导入。
 
 手动修改后，用 `inspect-changes` 按对象 ID 查看位置、尺寸、样式和数据变化，用 `sync-scene` 写回新场景。没有改动时也能重新导出。三方合并按字段和数据单元格分别判断冲突，数值比较保留微小差异。遇到导入问题或合并冲突时，回写会停止并报告原因。
 

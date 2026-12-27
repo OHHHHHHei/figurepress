@@ -9,11 +9,44 @@ from render import FORMATS, render_file
 from api import normalize_formats
 
 
+def _palettes(argv):
+    from themes import list_palettes
+    parser = argparse.ArgumentParser(prog='figurepress list-palettes')
+    parser.add_argument('--kind', choices=('pair', 'set'), default='pair')
+    parser.add_argument('--color-count', type=int, help='size of the complete color set')
+    parser.add_argument('--offset', type=int, default=0)
+    parser.add_argument('--limit', type=int, default=3)
+    try:
+        result = list_palettes(**vars(parser.parse_args(argv)))
+    except ValueError as exc:
+        parser.exit(1, f'figurepress: {exc}\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
+def _references(argv):
+    from reference_search import PATTERNS, SOURCES, search_references
+    parser = argparse.ArgumentParser(prog='figurepress search-references')
+    parser.add_argument('--source', choices=SOURCES, default='gallery')
+    parser.add_argument('--query', default='')
+    parser.add_argument('--pattern', choices=PATTERNS)
+    parser.add_argument('--layout', help='mechanisms layout code L01–L11')
+    parser.add_argument('--visual', help='mechanisms visual style V01–V06')
+    parser.add_argument('--aspect-ratio', type=float, help='target width divided by height')
+    parser.add_argument('--limit', type=int, default=3)
+    parser.add_argument('--refresh', action='store_true', help='update the selected public index from GitHub')
+    try:
+        result = search_references(**vars(parser.parse_args(argv)))
+    except (OSError, ValueError) as exc:
+        parser.exit(1, f'figurepress: {exc}\n')
+    print(json.dumps(result, ensure_ascii=False, indent=2))
+
+
 def _validate(argv):
     from quality import CHECKS, validate_figure
     parser = argparse.ArgumentParser(prog='figurepress validate')
     parser.add_argument('source', type=Path, help='scene.json, .svg, .drawio or .pptx')
     parser.add_argument('--checks', choices=CHECKS, nargs='+')
+    parser.add_argument('--target-width-mm', type=float, help='Review the figure at its final width in millimetres')
     parser.add_argument('--slide', type=int, default=1)
     parser.add_argument('--page')
     parser.add_argument('--limit', type=int, default=30)
@@ -115,6 +148,10 @@ def _native_sync(argv):
 
 
 def main():
+    if sys.argv[1:2] == ['list-palettes']:
+        return _palettes(sys.argv[2:])
+    if sys.argv[1:2] == ['search-references']:
+        return _references(sys.argv[2:])
     if sys.argv[1:2] == ['import-figure']:
         return _native_import(sys.argv[2:])
     if sys.argv[1:2] == ['inspect-changes']:
@@ -164,7 +201,9 @@ def main():
             parser.exit(1, f'figurepress: {exc}\n')
         print(json.dumps(result, ensure_ascii=False, indent=2))
         return
-    parser = argparse.ArgumentParser(description=__doc__, epilog='Use edit-scene, validate, inspect-drawio, edit-drawio, inspect-pptx or edit-pptx for native files. See each command with --help.')
+    parser = argparse.ArgumentParser(description=__doc__, epilog='Use search-references or list-palettes for ideas. '
+                                    'Use edit-scene, validate, inspect-drawio, edit-drawio, inspect-pptx '
+                                    'or edit-pptx to work on files. See each command with --help.')
     parser.add_argument('source', type=Path, help='scene.json, reference.svg, or a saved .drawio/.pptx for PDF export')
     parser.add_argument('--from-svg', action='store_true', help='interpret the input as SVG (automatic for .svg)')
     parser.add_argument('--output', required=True, type=Path, help='output filename stem, e.g. out/figure')

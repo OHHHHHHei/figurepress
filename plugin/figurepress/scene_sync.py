@@ -15,7 +15,7 @@ GEOMETRY = {'x', 'y', 'w', 'h', 'rotation', 'x1', 'y1', 'x2', 'y2', 'points', 'v
             'strokeWidth', 'fontSize'}
 TEXT_STYLE = {'fontFamily', 'fontSize', 'textColor', 'bold', 'italic', 'align'}
 EDITABLE = GEOMETRY | TEXT_STYLE | {
-    'text', 'runs', 'fill', 'stroke', 'arrow', 'dashed', 'closed',
+    'text', 'runs', 'fill', 'stroke', 'arrow', 'dashed', 'closed', 'role',
     'from', 'to', 'fromSide', 'toSide', 'fromOffset', 'toOffset', 'route', 'bus',
     'rows', 'headers', 'labels', 'values',
 }

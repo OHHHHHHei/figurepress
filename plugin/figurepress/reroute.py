@@ -2,6 +2,7 @@
 
 from math import dist
 
+from fields import is_guide
 from groups import bounds
 from lanes import Lanes
 from routing import crosses, route
@@ -15,7 +16,9 @@ def _nodes(view):
             continue
         x, y, w, h = bounds(obj)
         kind = 'diamond' if obj['kind'] == 'rhombus' else obj['kind']
-        boxes[obj['id']] = dict(id=obj['id'], kind=kind, x=x, y=y, w=w, h=h)
+        # Compare routing geometry only. An ordinary label edit leaves all lanes intact.
+        boxes[obj['id']] = dict(id=obj['id'], kind=kind, x=x, y=y, w=w, h=h,
+                                role=obj.get('role') if is_guide(obj) else None)
     return boxes
 
 

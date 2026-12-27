@@ -123,6 +123,9 @@ def _object_extension(item):
     attrs = dict(item.get('binding', {}))
     if item.get('stack'):
         attrs['stack'] = item['stack']
+    if item.get('role'):
+        # A dataset binding already uses "role" for label/value/table/chart.
+        attrs['figureRole'] = item['role']
     if not attrs:
         return ''
     encoded = ' '.join(f'{k}="{escape(str(v))}"' for k, v in attrs.items())

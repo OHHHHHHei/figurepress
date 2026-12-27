@@ -6,6 +6,7 @@ import re
 import unicodedata
 import xml.etree.ElementTree as ET
 
+from fields import SCRIPT_SCALE
 from scene import attach_ports, rotate_point
 
 
@@ -15,9 +16,11 @@ NUMBER = r'[-+]?(?:\d+(?:\.\d*)?|\.\d+)(?:[eE][-+]?\d+)?'
 PAINT = {'fill', 'stroke', 'stroke-width', 'font-size', 'font-family', 'font-weight', 'font-style', 'text-anchor', SPACE}
 GEOMETRY = {
     'svg': {'version', 'width', 'height', 'viewBox', 'preserveAspectRatio'},
-    'g': {'data-figurepress-kind', 'data-stack', 'data-size', 'data-from', 'data-from-side', 'data-to', 'data-to-side', 'data-bus', 'data-from-offset', 'data-to-offset'},
-    'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background'}, 'circle': {'cx', 'cy', 'r'},
-    'ellipse': {'cx', 'cy', 'rx', 'ry'}, 'text': {'x', 'y', 'data-figurepress-runs'},
+    'g': {'data-figurepress-kind', 'data-figurepress-role', 'data-stack', 'data-size', 'data-from', 'data-from-side',
+          'data-to', 'data-to-side', 'data-bus', 'data-from-offset', 'data-to-offset'},
+    'rect': {'x', 'y', 'width', 'height', 'rx', 'ry', 'data-figurepress-background', 'stroke-dasharray'},
+    'circle': {'cx', 'cy', 'r', 'stroke-dasharray'},
+    'ellipse': {'cx', 'cy', 'rx', 'ry', 'stroke-dasharray'}, 'text': {'x', 'y', 'data-figurepress-runs'},
     'line': {'x1', 'y1', 'x2', 'y2', 'marker-end', 'stroke-dasharray'},
     'path': {'d', 'marker-end', 'stroke-dasharray'}, 'polygon': {'points', 'stroke-dasharray'},
     'polyline': {'points', 'marker-end', 'stroke-dasharray'},
@@ -164,7 +167,7 @@ def _runs(el, style):
                 break
         else:
             raise _problem('Unsupported formula baseline shift')
-        if not math.isclose(_length(span.get('font-size', size)), size*(0.72 if script else 1)):
+        if not math.isclose(_length(span.get('font-size', size)), size*(SCRIPT_SCALE if script else 1)):
             raise _problem('Unsupported formula span size')
         runs.append(run)
     return runs
@@ -404,6 +407,8 @@ def scene_from_svg(path) -> dict:
                 item = _restore_group(el, items[start:], scale)
                 if item and el.get('data-stack'):
                     item['stack'] = el.get('data-stack')
+                if item and el.get('data-figurepress-role'):
+                    item['role'] = el.get('data-figurepress-role')
                 if item:
                     used.difference_update(p['id'] for p in items[start:])
                     del items[start:]
@@ -450,7 +455,7 @@ def scene_from_svg(path) -> dict:
                 raise _problem('Open SVG polylines with fill must be separated into a polygon and line')
             points = [[x*scale+dx, y*scale+dy] for x, y in zip(values[::2], values[1::2])]
             if tag == 'polygon':
-                diamond = _diamond(points) if 'stroke-dasharray' not in el.attrib else None
+                diamond = _diamond(points)
                 item = diamond or dict(kind='polyline', points=points, closed=True, arrow=False)
             else:
                 item = dict(kind='polyline', points=points, closed=False,
