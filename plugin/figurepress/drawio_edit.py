@@ -17,8 +17,7 @@ import drawio_read as drawio
 from drawio_read import inspect_diagram as inspect_diagram
 from reroute import changed_paths
 from selection import batches
-from fields import _point
-from scene import _text_runs
+from fields import _point, _text_runs
 from vector_export import _mx_label
 from xml_text import INVALID_XML_CHARS, normalize_newlines, parse_xml, tag as _tag, child as _child
 

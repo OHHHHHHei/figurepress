@@ -15,6 +15,8 @@ def metadata(style):
         result['bus'] = unquote(style['fpBus'])
     if 'fpStack' in style:
         result['stack'] = unquote(style['fpStack'])
+    if 'fpRole' in style:
+        result['role'] = style['fpRole']
     if 'fpRoute' in style:
         result['route'] = style['fpRoute']
     if 'fpLink' in style:

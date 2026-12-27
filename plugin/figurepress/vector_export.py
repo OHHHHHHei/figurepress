@@ -7,6 +7,7 @@ from urllib.parse import quote
 from zlib import compressobj
 
 
+from fields import SCRIPT_SCALE
 from groups import tree
 from scene import SIDES, line_points, port_factors
 
@@ -34,13 +35,19 @@ def _bounds(points):
     return x, y, max(xs) - x or 1, max(ys) - y or 1
 
 
+def chart_type_metrics(item):
+    """The same fitted label size is used for rendering and print review."""
+    title_lines = 1 + item["text"].count("\n") if item["text"] else 0
+    label_lines = 1 + max(text.count("\n") for text in item["labels"])
+    font = min(item["fontSize"], item["h"] / (3 + title_lines + label_lines) / 1.2)
+    return font, title_lines, label_lines
+
+
 def chart_parts(item):
     """Local coordinates shared by the SVG preview and draw.io's editable group."""
     w, h, values, labels = item["w"], item["h"], item["values"], item["labels"]
     title = item["text"]
-    title_lines = 1 + title.count("\n") if title else 0
-    label_lines = 1 + max(text.count("\n") for text in labels)
-    font = min(item["fontSize"], h / (3 + title_lines + label_lines) / 1.2)
+    font, title_lines, label_lines = chart_type_metrics(item)
     line_height = font * 1.2
     title_h, labels_h = line_height * title_lines, line_height * label_lines
     pad = min(w * 0.05, h * 0.04, 8)
@@ -174,6 +181,8 @@ def _mx_meta(item):
         style += 'fpBus=' + quote(item['bus'], safe='') + ';'
     if item.get('stack'):
         style += 'fpStack=' + quote(item['stack'], safe='') + ';'
+    if item.get('role') and not item.get('part'):
+        style += f'fpRole={item["role"]};'
     if item.get('binding'):
         style += 'fpLink=' + quote(json.dumps(item['binding'], separators=(',', ':')), safe='') + ';'
     return style
@@ -255,7 +264,7 @@ def _svg_text(item):
             shift = {'sub': 0.21, 'super': -0.43, None: 0}[script] * size
             # Relative dy keeps the whole formula in one SVG text chunk for start/middle/end alignment.
             offset = f' dy="{_num(shift - previous_shift)}"' if shift != previous_shift else ''
-            scale = f' font-size="{_num(size * 0.72)}"' if script else ''
+            scale = f' font-size="{_num(size * SCRIPT_SCALE)}"' if script else ''
             slant = 'italic' if run['italic'] else 'normal'
             text.append(f'<tspan{offset}{scale} font-style="{slant}">{escape(run["text"], quote=False)}</tspan>')
             previous_shift = shift
@@ -330,6 +339,8 @@ def svg_bytes(scene: dict) -> bytes:
             meta += f' data-bus="{_attr(item["bus"])}"'
         if item.get('stack'):
             meta += f' data-stack="{_attr(item["stack"])}"'
+        if item.get('role'):
+            meta += f' data-figurepress-role="{_attr(item["role"])}"'
         if item['kind'] == 'text':
             meta += f' data-size="{_num(item["w"])} {_num(item["h"])}"'
         for end in ('from', 'to'):

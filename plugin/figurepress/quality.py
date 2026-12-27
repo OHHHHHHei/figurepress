@@ -5,7 +5,8 @@ import json
 import math
 from pathlib import Path
 
-from fields import _list, _text
+from fields import _list, _text, is_guide
+from paper_review import PAPER_CHECKS, review_paper
 from data_bindings import disagreements
 from spatial import BoxIndex, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
@@ -15,8 +16,9 @@ from routing import crosses
 from scene import line_points, normalize, port_position
 
 
-CHECKS = ('edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap', 'edge_crossing',
-          'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
+DEFAULT_CHECKS = ('edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
+                  'edge_crossing', 'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
+CHECKS = DEFAULT_CHECKS + PAPER_CHECKS
 
 
 def _segments(item):
@@ -35,6 +37,8 @@ def _siblings(boxes):
     # Compare runs of at least three equal-sized siblings. Ignore unrelated rows and panels.
     sets = defaultdict(list)
     for b in boxes:
+        if b.get('role') in ('panel', 'junction', 'annotation'):
+            continue
         if b['kind'] not in ('ellipse', 'rect', 'rectangle', 'roundRect', 'diamond'):
             continue
         key = (b.get('groups') or b.get('parent'), b['kind'], round(b['w']), round(b['h']))
@@ -150,15 +154,25 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
     return normalize(scene)
 
 
-def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30):
+def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30,
+                    target_width_mm=None):
     if type(limit) is not int or limit < 1:
         raise ValueError('limit must be a positive integer')
-    enabled = set(CHECKS if checks is None else [_text(c, 'check') for c in _list(checks, 'checks')])
+    defaults = DEFAULT_CHECKS if target_width_mm is None else CHECKS
+    enabled = set(defaults) if checks is None else {_text(c, 'check') for c in _list(checks, 'checks')}
     if enabled - set(CHECKS):
         raise ValueError(f'unknown checks: {sorted(enabled - set(CHECKS))}')
+    if target_width_mm is None and enabled.intersection(PAPER_CHECKS):
+        raise ValueError('paper checks require target_width_mm')
     view = _load_view(scene, scene_path, source, slide, page, 'dataset_mismatch' in enabled)
+    return check_view(view, enabled, limit, target_width_mm)
+
+
+def check_view(view, enabled, limit, target_width_mm=None):
+    """Check a resolved view without repeating layout, routing or asset loading."""
     boxes = {b['id']: b for b in view['items'] if 'w' in b and b['kind'] not in ('group', 'freeform')}
-    visible = boxes.copy()
+    # Keep all terminal geometry, but let connectors pass through decorative guides.
+    visible = {key: box for key, box in boxes.items() if not is_guide(box)}
     issues, counts = [], Counter()
 
     def report(code, objects, suggestion, **detail):
@@ -167,6 +181,8 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
             if len(issues) < limit:
                 issues.append(dict(code=code, ids=[o['id'] for o in objects], suggestion=suggestion, **detail))
 
+    # Keep print warnings visible even when many layout issues reach the sample limit.
+    paper = review_paper(view, target_width_mm, report) if target_width_mm is not None else None
     measure = enabled & {'missing_font', 'text_overflow', 'overlap', 'edge_crossing'}
     fonts = _fonts() if measure else {}
     for obj in view['items']:
@@ -200,6 +216,8 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
     if enabled & {'edge_overlap', 'edge_crossing', 'detached_endpoint'}:
         _edges(view['items'], boxes, index, enabled, report)
     result = dict(objects=len(view['items']), counts=dict(counts), issues=issues, truncated=sum(counts.values()) > limit)
+    if paper is not None:
+        result['paper'] = paper
     if glyph_message:
         result['glyph_check'] = glyph_message
     if 'dataset_mismatch' in enabled:

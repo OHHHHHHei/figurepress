@@ -82,6 +82,7 @@ def package(output, python):
         root.mkdir(parents=True, exist_ok=True)
         for module in SOURCE.glob('*.py'):
             shutil.copy2(module, root / module.name)
+        shutil.copy2(SOURCE / 'gallery_palettes.json', root)
         shutil.copytree(SOURCE / 'skills', root / 'skills', dirs_exist_ok=True,
                         ignore=shutil.ignore_patterns('__pycache__', '.DS_Store'))
         write_json(root / manifest_file, manifest)

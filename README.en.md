@@ -4,7 +4,13 @@
 
 FigurePress is a scientific illustration plugin for Codex, Antigravity, and Claude Code, with a command-line interface. It turns workflows, scene descriptions, and supported SVG references into editable draw.io and PowerPoint/WPS files. It also exports SVG, vector PDF, and PNG.
 
-Lay out branches and joins, route around obstacles, and keep related objects in native groups. Compact components draw neural networks, feature maps, and scaled dot-product attention. A read-only check flags potential text overflow, overlaps, and paths through nodes.
+The skill starts with what the reader should be able to see or decide. Its [48 design examples](plugin/figurepress/skills/draw-research-figure/references/design.md) cover comparison, paths, correspondence, scale, time, space, evidence and quantities. The [visual guide](plugin/figurepress/skills/draw-research-figure/references/visual.md) explains how to combine line styles, labels and color. You can pick recurring pairs or complete palettes by category count from a [study of 5,813 paper figures](bench/palettes/README.md). The [edge filtering example](examples/edge-filter.json) keeps nodes in place and marks removed edges with dashes and a single accent color. Existing scenes keep their defaults.
+
+For more references, [search two GitHub collections](plugin/figurepress/skills/draw-research-figure/references/galleries.md) by figure type, layout, visual style or aspect ratio. The first search downloads the selected public index. Queries run locally. Drawing and the built-in examples work offline.
+
+When a model renders or edits a scene through MCP, it can see a preview and layout warnings in the same response. Supply the final column width to check print legibility and panel coverage. Previews require resvg and an image-capable client.
+
+FigurePress can arrange modules in rows and columns, expand nodes to fit labels, size the canvas, route around obstacles and preserve native groups. The [dilated convolution example](examples/dilation.json) shows how sample spacing changes coverage while keeping the sample count and grid scale fixed.
 
 Use one dataset for a table, a column chart, and text labels. Editing a linked value with FigurePress updates the other copies on that page, including the embedded Excel data in a PPTX slide. Quality checks flag inconsistent values and locate overflowing table cells. See the [rainfall scene](examples/rainfall.json).
 
@@ -22,6 +28,7 @@ Run from the repository root with Python 3.9 or later.
 
 ```sh
 python3 plugin/figurepress/cli.py examples/rainfall.json --output out/rainfall --formats drawio pptx svg
+python3 plugin/figurepress/cli.py validate examples/edge-filter.json --target-width-mm 85
 ```
 
 Save `[{"id":"station","dx":20}]` as `changes.json` to move the first node 20 pixels right. The command saves the updated JSON alongside the rendered files. Use the native editing tools to preserve changes made directly in PowerPoint or draw.io.
@@ -60,7 +67,7 @@ Run `python3 scripts/package_plugins.py --doctor` to check plugin versions, draw
 
 ## Native writeback and format conversion
 
-v0.9.1 can read a FigurePress-generated PPTX or draw.io page back into editable scene JSON. Supported groups, connectors, formulas, tables, single-series column charts and rotated shapes stay editable. The importer reverses both ports and waypoints for draw.io start arrows. It lists unsupported objects and their dependent connectors in `issues` and keeps the remaining objects.
+FigurePress can read a generated PPTX or draw.io page back into editable scene JSON. It preserves supported groups, figure roles, dashed outlines, connectors, formulas, tables, single-series column charts and rotated shapes. The importer reverses both ports and waypoints for draw.io start arrows. It lists unsupported objects and their dependent connectors in `issues` and keeps the remaining objects.
 
 Use `inspect-changes` to review position, size, style and data changes by object ID. Use `sync-scene` to write a new scene and regenerate formats, even when nothing changed. Three-way merges compare individual fields and data cells, preserving small numeric differences. Import issues block writeback, and merge conflicts include the original and edited values.
 

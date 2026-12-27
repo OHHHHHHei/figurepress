@@ -3,9 +3,9 @@
 from copy import deepcopy
 from xml.etree import ElementTree as ET
 
-from fields import _fields, _text
+from fields import _bool, _fields, _text, _text_runs
 from pptx_export import _BASELINES, _emu, _font_size
-from scene import _bool, _style, _text_runs
+from scene import _style
 from xml_text import child, tag
 
 

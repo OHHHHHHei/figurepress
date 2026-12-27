@@ -10,14 +10,19 @@ from scene import SIDES
 def _box(obj, frame, kind):
     fmt = obj['style']
     return dict(id=obj['id'], kind=kind, **frame.box(obj['geometry']), text=obj.get('label', ''),
-                stack=obj.get('stack'), rotation=float(obj['geometry'].get('rotation', fmt.get('rotation', 0))),
+                stack=obj.get('stack'), role=obj.get('role'), fill=fmt.get('fill', fmt.get('fillColor')),
+                rotation=float(obj['geometry'].get('rotation', fmt.get('rotation', 0))),
                 runs=obj.get('runs', []), align=fmt.get('align', 'center'), fontSize=float(fmt.get('fontSize', 0))*frame.sy,
                 fontFamily=fmt.get('fontFamily'), bold=fmt.get('bold', False), parent=obj.get('parent'))
 
 
 def _line(obj, frame):
     geo = obj['geometry']
-    result = dict(id=obj['id'], kind='line', parent=obj.get('parent'))
+    result = dict(id=obj['id'], kind='line', parent=obj.get('parent'), role=obj.get('role'))
+    # An edge label has a type size but no standalone text box to fit against.
+    if obj.get('label'):
+        result.update(label=obj['label'], runs=obj.get('runs', []),
+                      fontSize=float(obj['style'].get('fontSize', 0))*frame.sy)
     if obj.get('route'):
         result.update(route=obj['route'], frame=frame)
     for terminal, key, n in [('source', 'from', '1'), ('target', 'to', '2')]:

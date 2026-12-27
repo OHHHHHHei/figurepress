@@ -1,0 +1,34 @@
+{
+  "theme": "paper",
+  "defaults": {"fontSize": 21, "align": "center"},
+  "items": [
+    {"kind":"group","id":"scale","layout":"row","gap":48,"items":[
+      {"kind":"group","id":"rate1","native":true,"layout":"column","gap":12,"items":[
+        {"id":"label","kind":"text","text":"Dilation 1","bold":true,"fontSize":23},
+        {"id":"grid","kind":"matrix","rows":7,"columns":7,"w":24,"h":24,"gapX":3,"gapY":3,"fill":"#E7ECEF","stroke":"none"},
+        {"id":"span","kind":"text","text":"3 × 3 span","textColor":"#43535A"}
+      ]},
+      {"kind":"group","id":"rate2","native":true,"layout":"column","gap":12,"items":[
+        {"id":"label","kind":"text","text":"Dilation 2","bold":true,"fontSize":23},
+        {"id":"grid","kind":"matrix","rows":7,"columns":7,"w":24,"h":24,"gapX":3,"gapY":3,"fill":"#E7ECEF","stroke":"none"},
+        {"id":"span","kind":"text","text":"5 × 5 span","textColor":"#43535A"}
+      ]},
+      {"kind":"group","id":"rate3","native":true,"layout":"column","gap":12,"items":[
+        {"id":"label","kind":"text","text":"Dilation 3","bold":true,"fontSize":23},
+        {"id":"grid","kind":"matrix","rows":7,"columns":7,"w":24,"h":24,"gapX":3,"gapY":3,"fill":"#E7ECEF","stroke":"none"},
+        {"id":"span","kind":"text","text":"7 × 7 span","textColor":"#43535A"}
+      ]}
+    ]}
+  ],
+  "overrides": {
+    "scale-rate1-grid-3-3":{"fill":"#215D74"}, "scale-rate1-grid-3-4":{"fill":"#215D74"}, "scale-rate1-grid-3-5":{"fill":"#215D74"},
+    "scale-rate1-grid-4-3":{"fill":"#215D74"}, "scale-rate1-grid-4-4":{"fill":"#215D74"}, "scale-rate1-grid-4-5":{"fill":"#215D74"},
+    "scale-rate1-grid-5-3":{"fill":"#215D74"}, "scale-rate1-grid-5-4":{"fill":"#215D74"}, "scale-rate1-grid-5-5":{"fill":"#215D74"},
+    "scale-rate2-grid-2-2":{"fill":"#215D74"}, "scale-rate2-grid-2-4":{"fill":"#215D74"}, "scale-rate2-grid-2-6":{"fill":"#215D74"},
+    "scale-rate2-grid-4-2":{"fill":"#215D74"}, "scale-rate2-grid-4-4":{"fill":"#215D74"}, "scale-rate2-grid-4-6":{"fill":"#215D74"},
+    "scale-rate2-grid-6-2":{"fill":"#215D74"}, "scale-rate2-grid-6-4":{"fill":"#215D74"}, "scale-rate2-grid-6-6":{"fill":"#215D74"},
+    "scale-rate3-grid-1-1":{"fill":"#215D74"}, "scale-rate3-grid-1-4":{"fill":"#215D74"}, "scale-rate3-grid-1-7":{"fill":"#215D74"},
+    "scale-rate3-grid-4-1":{"fill":"#215D74"}, "scale-rate3-grid-4-4":{"fill":"#215D74"}, "scale-rate3-grid-4-7":{"fill":"#215D74"},
+    "scale-rate3-grid-7-1":{"fill":"#215D74"}, "scale-rate3-grid-7-4":{"fill":"#215D74"}, "scale-rate3-grid-7-7":{"fill":"#215D74"}
+  }
+}

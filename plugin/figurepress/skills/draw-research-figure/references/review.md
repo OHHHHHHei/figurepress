@@ -1,5 +1,13 @@
 # 定位、检查和预览
 
+## 先看随图返回的内容
+
+MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON，再附长边至多 1120 像素的场景预览。预览使用 resvg，直接在内存生成，不改变输出格式。客户端可传 `inline_preview:false` 跳过图片。`review.preview_unavailable` 说明未能生成预览的原因，已成功写出的文件仍可使用。
+
+`review.counts` 统计文字溢出、物体重叠、穿线、重复线段和出界等可能问题，`issues` 最多给出 4 条示例。传入 `target_width_mm` 时也会检查印刷字号与层次。需要更多定位信息时再用 `validate_figure`。
+
+检查现有文件时，`render_preview` 会附上保存的预览，`preview_diff` 会在生成对照图后附上该图。二者也支持 `inline_preview:false`。场景缩略图能帮助检查构图，最终换行和手工编辑效果要看对应原生文件的预览。
+
 ## 查找对象
 
 `inspect_pptx` 和 `inspect_drawio` 支持以下可选参数。默认返回所选页的完整对象。首次查找时优先使用关键词或精简列表，只对需要修改的对象读取完整样式。
@@ -14,7 +22,7 @@
 
 ## 检查质量
 
-`validate_figure` 接受 `scene`、`scene_path` 或 `source` 三者之一。`source` 支持本地 PPTX、draw.io 和可导入的 SVG。PPTX 的 `slide` 从 1 开始，draw.io 的 `page` 是页面名称。默认检查全部项目，也可以指定 `checks`。
+`validate_figure` 接受 `scene`、`scene_path` 或 `source` 三者之一。`source` 支持本地 PPTX、draw.io 和可导入的 SVG。PPTX 的 `slide` 从 1 开始，draw.io 的 `page` 是页面名称。默认检查下表各项。已知插图的最终宽度时，传入 `target_width_mm` 增加论文版面检查。用 `checks` 筛选希望收到的提示。
 
 ```json
 {"source":"/work/figure.drawio","page":"Overview","checks":["edge_crossing","overlap"],"limit":10}
@@ -38,6 +46,25 @@
 `counts` 给出各项总数。`issues` 默认最多返回 30 条，包含对象 ID、修改建议和部分参考参数。`truncated` 表示还有更多结果。`skipped` 列出缺少显式坐标等无法定位的对象。工具不修改文件。
 
 排版检查是启发式估算。Pillow 与 fontconfig 可用时按本机字体估算文字宽度。缺少字体列表时返回 `font_check` 提示，字体族检查无法确定所有字形是否可显示。旋转、自动换行、母版继承和刻意重叠的图元需要核对实际预览。只修正确认有误的部分。
+
+## 论文版面检查
+
+```json
+{"scene_path":"/work/figure.json","target_width_mm":85}
+```
+
+CLI 的等价选项为 `validate figure.json --target-width-mm 85`。宽度指整张图在排版后的实际毫米数，包含留白。85 mm 仅为示例。省略时不进行下列检查。检查只产生建议，不能代替目标期刊的规范。
+
+| 提示 | 依据与修正 |
+|---|---|
+| `small_text` | 正文估算小于 6 pt。按 `字号 × 目标宽度 × 72 ÷ (画布宽度 × 25.4)` 换算。检查普通标签、连线标签、表格和可测量的图表文字。 |
+| `small_script` | 上下标估算小于 4.5 pt。按场景预览比例取基准字号的 72%，实际 Office 显示可能不同。 |
+| `heavy_panel` | 非白色 `panel` 的外接矩形在页面内的并集超过一半。旋转和圆角可能使估计偏大。核对分区颜色是否传递信息。 |
+| `excess_accent` | 超过 4 个对象显式标为 `accent` 时，核对强调处是否仍能解释同一主张。 |
+
+`paper` 汇总印刷宽高、正文和上下标的最小磅值及低于建议值的对象数。未知字号或填充列入 `unmeasured`，无法从原生文档获取的样式不作推测。层次检查只统计显式标记的分区和重点。缺少这两种标记时，`hierarchy.status` 为 `unmarked`。
+
+每类版面提示只报一次，`affected` 是涉及的对象数，`ids` 最多给出 5 个示例。小字提示的 `suggested_font_px` 是建议基准字号，扩大字号时也要给文字留出空间。遇到同类问题可把多处修改合成一次 `edit_scene`。按需预览修正过的局部。
 
 ## 预览指定位置
 

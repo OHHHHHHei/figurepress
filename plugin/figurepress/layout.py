@@ -1,8 +1,13 @@
 """Expand compact layouts to ordinary, independently editable scene objects."""
 
+from math import ceil
+
 from components import COMPONENTS, component
+from composition import Sizing, arrange
+from fields import STYLE, _fields, _list, _number, _size, _text
+from groups import bounds, translate, union
 from routing import layered
-from fields import STYLE, _fields, _list, _number, _point, _size, _text
+from themes import CLASSIC
 
 
 _BASE = {'kind', 'id', 'x', 'y'}
@@ -15,27 +20,27 @@ def _count(value, key):
     return value
 
 
-def _palette(raw, columns):
-    fills = _list(raw.get('fills', [raw.get('fill', '#D4E3EB')]), 'fills')
+def _palette(raw, columns, theme):
+    fills = _list(raw.get('fills', [raw.get('fill', theme.matrix)]), 'fills')
     if len(fills) not in (1, columns):
         raise ValueError('fills needs one color or one per column')
     return fills * columns if len(fills) == 1 else fills
 
 
-def _matrix(raw, ident, x, y, style):
+def _matrix(raw, ident, x, y, style, theme, sizing):
     _fields(raw, _BOX | {'rows', 'columns', 'gapX', 'gapY', 'fills'}, 'matrix')
     rows = _count(raw.get('rows', 1), 'rows')
     cols = _count(raw.get('columns'), 'columns')
     w, h = _size(raw.get('w', 16), 'w'), _size(raw.get('h', 16), 'h')
     dx, dy = w + _number(raw.get('gapX', 0), 'gapX'), h + _number(raw.get('gapY', 0), 'gapY')
-    palette = _palette(raw, cols)
+    palette = _palette(raw, cols, theme)
     for r in range(rows):
         for c, fill in enumerate(palette):
             yield {**style, 'id': f'{ident}-{r+1}-{c+1}', 'kind': 'rect', 'x': x+c*dx, 'y': y+r*dy,
                    'w': w, 'h': h, 'fill': fill}
 
 
-def _distribution(raw, ident, x, y, style):
+def _distribution(raw, ident, x, y, style, theme, sizing):
     _fields(raw, _BOX | {'values', 'gap', 'fills'}, 'distribution')
     values = [_number(v, 'value') for v in _list(raw.get('values'), 'values')]
     if min(values) < 0 or max(values) <= 0:
@@ -44,18 +49,21 @@ def _distribution(raw, ident, x, y, style):
     w = _size((_size(raw.get('w'), 'w') - gap*(len(values)-1))/len(values), 'bar width')
     h = _size(raw.get('h'), 'h')
     scale = h / max(values)
-    for i, (v, color) in enumerate(zip(values, _palette(raw, len(values)))):
+    for i, (v, color) in enumerate(zip(values, _palette(raw, len(values), theme))):
         if v:
             yield {**style, 'kind': 'rect', 'id': f'{ident}-bar-{i+1}', 'fill': color,
                    'x': x+i*(w+gap), 'y': y+h-v*scale, 'w': w, 'h': v*scale}
 
 
-def _flow(raw, ident, x, y, style):
+def _flow(raw, ident, x, y, style, theme, sizing):
     graph = raw['kind'] == 'graph'
-    allowed = _BOX | {'nodes', 'shape', 'gap', 'direction', 'edgeStyle'}
+    allowed = _BOX | {'nodes', 'shape', 'gap', 'direction', 'edgeStyle', 'fit'}
     if graph:
         allowed |= {'edges', 'layout', 'siblingGap'}
     _fields(raw, allowed, raw['kind'])
+    fit = raw.get('fit', False)
+    if type(fit) is not bool:
+        raise ValueError('fit must be true or false')
     direction = raw.get('direction', 'horizontal')
     if direction not in ('horizontal', 'vertical'):
         raise ValueError('direction must be horizontal or vertical')
@@ -63,7 +71,7 @@ def _flow(raw, ident, x, y, style):
     if mode not in ('linear', 'layered'):
         raise ValueError('layout must be linear or layered')
     gap = _number(raw.get('gap', 32), 'gap')
-    base = {**style, 'kind': raw.get('shape', 'ellipse' if graph else 'roundRect'),
+    base = {**style, 'kind': raw.get('shape', 'ellipse' if graph else theme.process_shape),
             'w': raw.get('w', 40 if graph else 120), 'h': raw.get('h', 40)}
     nodes = []
     for i, node in enumerate(_list(raw.get('nodes'), 'nodes'), 1):
@@ -75,6 +83,8 @@ def _flow(raw, ident, x, y, style):
         for key in ('w', 'h'):
             _size(box[key], key)
         _text(box['id'], 'node id')
+        if fit:
+            box = sizing.fit(sizing.dimensions(box))
         nodes.append(box)
 
     def endpoint(value):
@@ -116,39 +126,28 @@ def _linear(nodes, direction, x, y, gap):
         pos = _number(node[axis], axis) + node[size] + gap
 
 
-def translate(item, prefix, dx, dy):
-    item = {**item, 'id': prefix + _text(item.get('id'), 'id')}
-    for field in ('from', 'to', 'stack'):
-        if field in item:
-            item[field] = prefix + _text(item[field], field)
-    for key, shift in (('x', dx), ('y', dy)):
-        for suffix in ('', '1', '2'):
-            if key + suffix in item:
-                item[key + suffix] = _number(item[key + suffix], key) + shift
-
-    def move(value):
-        px, py = _point(value, 'point')
-        return [px+dx, py+dy]
-
-    for key in ('points', 'via'):
-        if key in item:
-            item[key] = [move(p) for p in _list(item[key], key)]
-    if 'control' in item:
-        item['control'] = move(item['control'])
-    return item
-
-
-def _group(raw, ident, x, y):
+def _group(raw, ident, x, y, theme, sizing):
     repeat = raw['kind'] == 'repeat'
-    _fields(raw, _BASE | {'items', 'native'} | ({'count', 'dx', 'dy'} if repeat else set()), raw['kind'])
+    options = {'count', 'dx', 'dy'} if repeat else set()
+    if not repeat and 'layout' in raw:
+        options = {'layout', 'gap', 'align'}
+    _fields(raw, _BASE | {'items', 'native'} | options, raw['kind'])
     count = _count(raw.get('count') if repeat else 1, 'count')
     dx, dy = _number(raw.get('dx', 0), 'dx'), _number(raw.get('dy', 0), 'dy')
     native = raw.get('native', False)
     if type(native) is not bool:
         raise ValueError('native must be a boolean')
-    children = [p for child in _list(raw.get('items'), 'items') for p in expand(child)]
+    items = _list(raw.get('items'), 'items')
+    children = None
     for i in range(count):
         prefix = f'{ident}-{i+1}-' if repeat else f'{ident}-'
+        if children is None or sizing.overrides:
+            local = sizing.nested(prefix)
+            blocks = (expand(child, theme, local) for child in items)
+            if 'layout' in raw:
+                children = list(arrange(raw, blocks, local))
+            else:
+                children = [part for block in blocks for part in block]
         for parents, child in children:
             path = ((prefix[:-1],) if native else ()) + tuple(prefix + name for name in parents)
             yield path, translate(child, prefix, x+i*dx, y+i*dy)
@@ -156,12 +155,36 @@ def _group(raw, ident, x, y):
 
 _LAYOUTS = {'matrix': _matrix, 'distribution': _distribution, 'graph': _flow, 'pipeline': _flow}
 _COMPACT = _LAYOUTS.keys() | COMPONENTS.keys() | {'group', 'repeat'}
+_MARGIN = 24
 
 
-def expand(raw):
+def root_items(scene):
+    """Give unpositioned modules a margin on a content-sized canvas."""
+    items = _list(scene.get('items'), 'items')
+    if 'width' in scene or 'height' in scene:
+        return items
+    def positioned(item):
+        kind = item.get('kind') if isinstance(item, dict) else None
+        if isinstance(kind, str) and kind in _COMPACT:
+            return {'x': _MARGIN, 'y': _MARGIN, **item}
+        return item
+
+    return [positioned(item) for item in items]
+
+
+def canvas_size(objects):
+    """Keep the coordinate origin fixed and fit the far edges, including rotated boxes."""
+    x, y, w, h = union(bounds(item) for item in objects)
+    # PowerPoint slides must be at least one inch on each axis.
+    return max(96, ceil(x + w + _MARGIN)), max(96, ceil(y + h + _MARGIN))
+
+
+def expand(raw, theme=CLASSIC, sizing=None):
     """Yield (native group path, primitive) pairs in paint order."""
     if not isinstance(raw, dict):
         raise ValueError('each item must be an object')
+    if sizing is None:
+        sizing = Sizing({}, {}, {})
     kind = raw.get('kind')
     if not isinstance(kind, str) or kind not in _COMPACT:
         yield (), raw
@@ -171,11 +194,11 @@ def expand(raw):
         raise ValueError('layout needs a nonempty id')
     x, y = _number(raw.get('x', 0), 'x'), _number(raw.get('y', 0), 'y')
     if kind in COMPONENTS:
-        for child in component(raw, ident, x, y):
-            yield from expand(child)
+        for child in component(raw, ident, x, y, theme):
+            yield from expand(child, theme, sizing)
     elif kind in ('group', 'repeat'):
-        yield from _group(raw, ident, x, y)
+        yield from _group(raw, ident, x, y, theme, sizing)
     else:
         style = {k: raw[k] for k in STYLE if k in raw}
-        for primitive in _LAYOUTS[kind](raw, ident, x, y, style):
+        for primitive in _LAYOUTS[kind](raw, ident, x, y, style, theme, sizing):
             yield (), primitive

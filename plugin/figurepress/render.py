@@ -46,7 +46,7 @@ def _outside_canvas(scene):
     return outside
 
 
-def render_figure(scene, output, formats=None, base_dir=None):
+def render_figure(scene, output, formats=None, base_dir=None, *, review=None):
     """Render all requested files from the same validated scene, in paint order."""
     formats = DEFAULT_FORMATS if formats is None else formats
     if not isinstance(formats, (list, tuple)) or not formats or not all(f in FORMATS for f in formats):
@@ -64,8 +64,9 @@ def render_figure(scene, output, formats=None, base_dir=None):
     outside = _outside_canvas(scene)
     # Finish format-specific validation and serialization before writing the first file.
     documents = {fmt: _VECTOR_WRITERS[fmt](scene) for fmt in dict.fromkeys(formats) if fmt in _VECTOR_WRITERS}
-    if 'png' in formats or 'pdf' in formats:
-        svg = documents.get('svg') or svg_bytes(scene)
+    svg = documents.get('svg')
+    if svg is None and ('png' in formats or 'pdf' in formats):
+        svg = svg_bytes(scene)
     if 'png' in formats:
         from png_export import png_from_svg
         documents['png'] = png_from_svg(svg)
@@ -87,10 +88,12 @@ def render_figure(scene, output, formats=None, base_dir=None):
             result['missing_glyphs'] = missing
     if 'png' in formats:
         result['png_renderer'] = 'resvg (scene preview)'
+    if review is not None:
+        result['review'] = review(scene, svg, documents.get('png'))
     return result
 
 
-def render_file(source, output, formats=None, *, svg=False):
+def render_file(source, output, formats=None, *, svg=False, review=None):
     source = Path(source).expanduser().resolve()
     if svg:
         from svg_import import scene_from_svg
@@ -99,4 +102,4 @@ def render_file(source, output, formats=None, *, svg=False):
         scene = scene_from_svg(source)
     else:
         scene, source = load_scene(source)
-    return render_figure(migrate_scene(scene), output, formats, source.parent)
+    return render_figure(migrate_scene(scene), output, formats, source.parent, review=review)

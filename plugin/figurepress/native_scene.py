@@ -53,11 +53,15 @@ class NativePage:
         self.names[name] = ident
         try:
             item = read_item()
+            # Native editors can emit explicit solid outlines even for plain labels.
+            if item.get('dashed') is False:
+                del item['dashed']
             if item['kind'] == 'group' and item.get('rotation'):
                 raise ValueError('rotated native group')
             item['id'] = name
-            if obj.get('stack'):
-                item['stack'] = obj['stack']
+            for field in ('stack', 'role'):
+                if obj.get(field):
+                    item[field] = obj[field]
             if obj.get('binding'):
                 self._collect(item, obj['binding'])
             self.objects[ident] = obj.get('parent'), item

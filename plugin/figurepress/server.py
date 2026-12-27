@@ -6,6 +6,18 @@ import sys
 
 from render import FORMATS as OUTPUT_FORMATS, render_figure, render_file
 from api import normalize_formats, validate_tool_arguments
+from reference_search import PATTERNS, SOURCES, search_references
+from themes import list_palettes
+
+
+INSTRUCTIONS = (
+    'For a new research figure, decide what the reader should be able to infer. '
+    'Give the key evidence the clearest space: show a mechanism in action, align comparable objects, '
+    'or plot observations on a common scale. Preserve uncertainty. Leave unsupported claims out. '
+    'Use color for identity or emphasis and retain existing conventions on edits. '
+    'Inspect the returned scene image for the intended reading, legibility and routes. '
+    'Fix local problems together, or recompose if the main evidence is hard to find.'
+)
 
 
 def schema(properties, required):
@@ -16,6 +28,23 @@ PATH = {'type': 'string', 'description': 'Absolute local file path.'}
 FORMATS = {'type': 'array', 'items': {'type': 'string', 'enum': list(OUTPUT_FORMATS)}, 'minItems': 1,
            'description': 'Defaults to drawio, pptx and svg. Choose pdf for vector output or png for a scene preview.'}
 OUTPUT = {'type': 'string', 'description': 'Absolute output filename stem. Extensions are appended.'}
+INLINE = {'type': 'boolean', 'description': 'Include a PNG in the MCP response when available. Defaults to true.'}
+PRINT_WIDTH = {'type': 'number', 'exclusiveMinimum': 0,
+               'description': 'Known final width in mm. Include print legibility and hierarchy checks.'}
+REVIEW = {'inline_preview': INLINE, 'target_width_mm': PRINT_WIDTH}
+SCENE = {
+    'type': 'object',
+    'description': (
+        'Use theme "paper" for new figures. Supply items with stable id and kind. Omit width and height together '
+        'to fit the canvas to content. For mixed modules use kind "group", layout "row" or "column", '
+        'items, gap and align (start/center/end). In this layout labels can omit x,y,w,h. '
+        'For labeled pipeline or graph nodes use fit:true. For a branching graph set layout:"layered". '
+        'Explicit boxes use x,y,w,h. Bind a line with from and to IDs. '
+        'Other compact kinds include matrix, distribution, repeat, neuralNetwork, featureMap, attention. '
+        'Use role panel, junction, annotation or accent when relevant. Optional snap and shared datasets. '
+        'Optional palette: mono, focus, paired, categorical, sequential, diverging or a gallery ID ($a, $b, ...).'
+    ),
+}
 PAGE = {'type': 'string', 'description': 'Exact draw.io page name. Defaults to the first page.'}
 SLIDE = {'type': 'integer', 'minimum': 1, 'description': '1-based slide in presentation order. Defaults to 1.'}
 IDS = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1}
@@ -43,6 +72,24 @@ PPTX_CHANGE = schema({**SHAPE, 'slide': SLIDE, 'cells': {'type': 'array', 'items
                       'style': {'type': 'object', 'description': 'fill, stroke, strokeWidth, dashed, arrow, textColor, fontFamily, fontSize, bold, italic, align. Colors #RRGGBB. Sizes in px.'},
                       'source': {'type': ['string', 'null']}, 'target': {'type': ['string', 'null']}}, ['id'])
 TOOLS = [
+    {'name': 'list_palettes', 'description': 'Optional fills for peer categories with no assigned colors. Pair counts include multicolor figures. Sets match exactly. Use the ID as scene palette and $a, $b, ... in order. Keep labels and thin lines legible.',
+     'inputSchema': schema({
+         'kind': {'enum': ['pair', 'set'], 'description': 'Defaults to pair.'},
+         'color_count': {'type': 'integer', 'minimum': 2, 'description': 'Filter complete sets by size.'},
+         'offset': {'type': 'integer', 'minimum': 0},
+         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+     }, [])},
+    {'name': 'search_references', 'description': 'Find example figure links by composition. Downloads a public GitHub index on first use or refresh. Searches locally. Does not download images.',
+     'inputSchema': schema({
+         'source': {'enum': list(SOURCES), 'description': 'gallery (default) or mechanisms.'},
+         'query': {'type': 'string', 'description': 'Optional words in the title or caption.'},
+         'pattern': {'enum': list(PATTERNS), 'description': 'Gallery figure type.'},
+         'layout': {'type': 'string', 'description': 'Mechanisms layout code L01–L11.'},
+         'visual': {'type': 'string', 'description': 'Mechanisms style code V01–V06.'},
+         'aspect_ratio': {'type': 'number', 'exclusiveMinimum': 0, 'description': 'Prefer this width / height.'},
+         'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10},
+         'refresh': {'type': 'boolean'},
+     }, [])},
     {'name': 'figurepress_status', 'description': 'Check this live MCP process, version, tools, renderers and missing dependencies. Optionally compare with the client tool names or expected version.',
      'inputSchema': schema({'client_tools': {'type': 'array', 'items': {'type': 'string'}}, 'expected_version': {'type': 'string'}}, [])},
     {'name': 'import_figure', 'description': 'Read an editable PPTX or draw.io page into a FigurePress JSON scene, retaining supported groups, paths, formulas and linked datasets. Set all_pages for a numbered scene per page. Unsupported objects are listed in issues.',
@@ -52,11 +99,13 @@ TOOLS = [
      'inputSchema': schema({'source': PATH, 'native': PATH}, ['source', 'native'])},
     {'name': 'sync_scene', 'description': 'Import supported edits from a PPTX or draw.io file into a new JSON scene and regenerate selected formats.',
      'inputSchema': schema({'source': PATH, 'native': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'native', 'output'])},
-    {'name': 'render_figure', 'description': 'Build a complete editable scientific figure in one batch from a scene or a scene_path.',
-     'inputSchema': schema({'scene': {'type': 'object', 'description': 'FigurePress width, height, items. Compact kinds: pipeline, graph (linear or layered), matrix, distribution, group, repeat, neuralNetwork, featureMap, attention. Optional snap in px and named datasets shared by tables, charts and labels.'},
-                            'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['output'])},
+    {'name': 'render_figure', 'description': (
+        'Build editable research figures from scene or scene_path. Compose around the key comparison, '
+        'mechanism or evidence. Use shared positions and restrained emphasis. Check the returned scene '
+        'preview and layout warnings before delivery.'),
+     'inputSchema': schema({'scene': SCENE, 'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW}, ['output'])},
     {'name': 'edit_scene', 'description': 'Patch a source scene JSON by ID and write updated JSON plus selected outputs. Use dx/dy for relative moves, text or style fields, and data for linked values.',
-     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS,
+     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW,
                             'changes': {'type': 'array', 'minItems': 1, 'items': {
                                 'type': 'object', 'properties': {
                                     'id': {'type': 'string'}, 'data': SHAPE['data'], 'text': {'type': 'string'},
@@ -64,7 +113,7 @@ TOOLS = [
                                     **{key: {'type': 'number'} for key in ('x', 'y', 'dx', 'dy', 'w', 'h', 'fontSize')}},
                                 'required': ['id'], 'additionalProperties': True}}}, ['source', 'output', 'changes'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
-     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS}, ['source', 'output'])},
+     'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW}, ['source', 'output'])},
     {'name': 'inspect_drawio', 'description': 'Read an existing native draw.io document and list pages, cells, labels, geometry, and edge terminals.',
      'inputSchema': schema({'source': PATH, 'page': PAGE, **SELECT}, ['source'])},
     {'name': 'edit_drawio', 'description': 'Edit draw.io cells by page and ID. Use bind for explicit dataset recovery on original groups or text.',
@@ -75,13 +124,14 @@ TOOLS = [
      'inputSchema': schema({'source': PATH, 'output': PATH, 'slide': SLIDE,
                             'infer_routes': {'type': 'boolean', 'description': 'Bind matching legacy freeform endpoints on edited slides.'},
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
-    {'name': 'validate_figure', 'description': 'Report layout, linked data, text fit, font and connector issues without writing files. Supply scene, scene_path or a native document source.',
+    {'name': 'validate_figure', 'description': 'Check layout, data, fonts and paths. Supply target_width_mm for print legibility and visual hierarchy suggestions. Read only.',
      'inputSchema': schema({'scene': {'type': 'object'}, 'scene_path': PATH, 'source': PATH, 'slide': SLIDE,
+                            'target_width_mm': PRINT_WIDTH,
                             'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
     {'name': 'render_preview', 'description': 'Fast JSON/SVG previews use in-process resvg. Native PPTX/draw.io previews reflect saved edits. Width applies before ids or region cropping.',
-     'inputSchema': schema({'source': PATH, 'output': PATH, 'mode': {'enum': ['auto', 'fast', 'native']},
+     'inputSchema': schema({'source': PATH, 'output': PATH, 'inline_preview': INLINE, 'mode': {'enum': ['auto', 'fast', 'native']},
                             'width': {'type': 'integer', 'minimum': 1},
                             'slide': SLIDE, 'page': PAGE, 'ids': IDS, 'padding': {'type': 'number', 'minimum': 0},
                             'region': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4}},
@@ -90,7 +140,7 @@ TOOLS = [
      'inputSchema': schema({'base': PATH, 'current': PATH, 'native': PATH, 'output': OUTPUT, 'formats': FORMATS},
                            ['base', 'current', 'native', 'output'])},
     {'name': 'preview_diff', 'description': 'Render before and after files and save a side-by-side PNG for quick visual review.',
-     'inputSchema': schema({'before': PATH, 'after': PATH, 'output': {'type': 'string'}, 'width': {'type': 'integer', 'minimum': 1},
+     'inputSchema': schema({'before': PATH, 'after': PATH, 'output': PATH, 'inline_preview': INLINE, 'width': {'type': 'integer', 'minimum': 1},
                             'slide': SLIDE, 'page': PAGE}, ['before', 'after', 'output'])},
     {'name': 'figurepress_bootstrap', 'description': 'Check optional Python render dependencies, or install resvg and CairoSVG into this plugin interpreter when install is true.',
      'inputSchema': schema({'install': {'type': 'boolean'}}, [])},
@@ -103,7 +153,11 @@ def absolute(value, name):
     return value
 
 
-def call_tool(name, args):
+def call_tool(name, args, *, review=None):
+    if name == 'list_palettes':
+        return list_palettes(**args)
+    if name == 'search_references':
+        return search_references(**args)
     if name == 'figurepress_status':
         from runtime_status import status
         return status(RUNNING_VERSION, plugin_version(), TOOLS, **args)
@@ -145,8 +199,10 @@ def call_tool(name, args):
         if ('scene' in args) == ('scene_path' in args):
             raise ValueError('provide exactly one of scene or scene_path')
         if 'scene_path' in args:
-            return render_file(absolute(args['scene_path'], 'scene_path'), output, normalize_formats(args.get('formats')))
-        return render_figure(args['scene'], output, normalize_formats(args.get('formats')), Path(output).parent)
+            return render_file(absolute(args['scene_path'], 'scene_path'), output,
+                               normalize_formats(args.get('formats')), review=review)
+        return render_figure(args['scene'], output, normalize_formats(args.get('formats')), Path(output).parent,
+                             review=review)
     if name == 'merge_scene':
         from scene_sync import merge_scene
         return merge_scene(absolute(args['base'], 'base'), absolute(args['current'], 'current'),
@@ -159,9 +215,9 @@ def call_tool(name, args):
     source = absolute(args.get('source'), 'source')
     if name == 'edit_scene':
         from scene_edit import edit_scene
-        return edit_scene(source, output, args.get('changes'), normalize_formats(args.get('formats')))
+        return edit_scene(source, output, args.get('changes'), normalize_formats(args.get('formats')), review=review)
     if name == 'render_svg_reference':
-        return render_file(source, output, normalize_formats(args.get('formats')), svg=True)
+        return render_file(source, output, normalize_formats(args.get('formats')), svg=True, review=review)
     if name == 'edit_pptx':
         from pptx_edit import edit_pptx
         return edit_pptx(source, output, args.get('changes'), args.get('slide', 1),
@@ -174,6 +230,29 @@ def call_tool(name, args):
         return export_document_pdf(source, output)
     from preview import render_preview
     return render_preview(**args)
+
+
+def _tool_content(name, arguments):
+    """Keep JSON first for text clients and append image content only for visual tools."""
+    args = dict(arguments)
+    inline = args.pop('inline_preview', True)
+    if type(inline) is not bool:
+        raise ValueError('inline_preview must be true or false')
+    review = None
+    if name in ('render_figure', 'render_svg_reference', 'edit_scene'):
+        from mcp_review import SceneReview
+        review = SceneReview(inline, args.pop('target_width_mm', None))
+    data = call_tool(name, args, review=review.inspect if review else None)
+    content = [{'type': 'text', 'text': json.dumps(data, ensure_ascii=False, separators=(',', ':'))}]
+    png = review.png if review else None
+    if inline and name in ('render_preview', 'preview_diff'):
+        path = data.get('output') or data.get('comparison')
+        if path:
+            png = Path(path).read_bytes()
+    if png:
+        from mcp_review import image_block
+        content.append(image_block(png))
+    return content
 
 
 def rpc_error(ident, code, message):
@@ -203,7 +282,7 @@ def handle(request):
         versions = ('2024-11-05', '2025-03-26', '2025-06-18', '2025-11-25')
         version = params.get('protocolVersion')
         result = {'protocolVersion': version if version in versions else versions[-1], 'capabilities': {'tools': {}},
-                  'serverInfo': {'name': 'figurepress', 'version': RUNNING_VERSION}}
+                  'serverInfo': {'name': 'figurepress', 'version': RUNNING_VERSION}, 'instructions': INSTRUCTIONS}
     elif method == 'ping':
         result = {}
     elif method == 'tools/list':
@@ -216,11 +295,9 @@ def handle(request):
         result = {}
         try:
             validate_tool_arguments(tool, args)
-            data = call_tool(name, args)
-            text = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+            result['content'] = _tool_content(name, args)
         except (ValueError, OSError, RuntimeError, OverflowError) as exc:
-            result['isError'], text = True, str(exc)
-        result['content'] = [{'type': 'text', 'text': text}]
+            result = {'isError': True, 'content': [{'type': 'text', 'text': str(exc)}]}
     else:
         return rpc_error(ident, -32601, f'unknown method: {method}')
     return {'jsonrpc': '2.0', 'id': ident, 'result': result}

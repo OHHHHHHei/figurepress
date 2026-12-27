@@ -5,15 +5,18 @@ import math
 import re
 from pathlib import Path
 
-from fields import STYLE, _fields, _list, _number, _point, _size, _text
-from layout import expand
+from fields import ROLES, STYLE, _bool, _text_runs, _fields, _list, _number, _point, _size, _text, is_guide
+from layout import canvas_size, expand, root_items
+from composition import Sizing
 from lanes import Lanes, allocate_ports
 from data_bindings import datasets, materialize
 from routing import route
 from scene_schema import CURRENT_SCHEMA_VERSION
+from themes import CLASSIC, scene_theme
 
 
-BOXES = {'rect', 'roundRect', 'ellipse', 'diamond', 'text', 'table', 'chart', 'image'}
+SHAPES = {'rect', 'roundRect', 'ellipse', 'diamond'}
+BOXES = SHAPES | {'text', 'table', 'chart', 'image'}
 KINDS = BOXES | {'line', 'polyline'}
 SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1)}
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
@@ -25,12 +28,6 @@ _EXTRA = {
 }
 
 
-def _bool(value, label):
-    if not isinstance(value, bool):
-        raise ValueError(f'{label} must be true or false')
-    return value
-
-
 def _color(value, label, allow_none=True):
     if allow_none and value == 'none':
         return value
@@ -39,10 +36,10 @@ def _color(value, label, allow_none=True):
     return value.upper()
 
 
-def _style(obj, kind):
+def _style(obj, kind, theme=CLASSIC):
     fill = {'rect': '#FFFFFF', 'roundRect': '#FFFFFF', 'ellipse': '#FFFFFF', 'diamond': '#FFFFFF',
-            'table': '#FFFFFF', 'chart': '#27857E'}.get(kind, 'none')
-    stroke = 'none' if kind in ('text', 'image') else '#334155'
+            'table': '#FFFFFF', 'chart': theme.chart}.get(kind, 'none')
+    stroke = 'none' if kind in ('text', 'image') else theme.stroke
     family = _text(obj.get('fontFamily', 'Arial'), 'fontFamily')
     if not family.strip() or ';' in family or '\n' in family:
         raise ValueError('fontFamily must be a single font family without a semicolon')
@@ -52,26 +49,11 @@ def _style(obj, kind):
     weight = _number(obj.get('strokeWidth', 1.5), 'strokeWidth')
     if weight < 0:
         raise ValueError('strokeWidth must be zero or positive')
-    return {'fill': _color(obj.get('fill', fill), 'fill'), 'stroke': _color(obj.get('stroke', stroke), 'stroke'),
+    return {'fill': _color(theme.resolve_color(obj.get('fill', fill)), 'fill'),
+            'stroke': _color(theme.resolve_color(obj.get('stroke', stroke)), 'stroke'),
             'strokeWidth': weight, 'fontFamily': family, 'fontSize': _size(obj.get('fontSize', 16), 'fontSize'),
             'bold': _bool(obj.get('bold', False), 'bold'), 'italic': _bool(obj.get('italic', False), 'italic'), 'align': align,
-            'textColor': _color(obj.get('textColor', '#172B3A'), 'textColor', False)}
-
-
-def _text_runs(raw, italic):
-    runs = []
-    for run in _list(raw, 'runs'):
-        _fields(run, {'text', 'italic', 'script'}, 'text run')
-        text = _text(run.get('text'), 'run text')
-        if not text or '\n' in text:
-            raise ValueError('runs need nonempty, single-line text')
-        part = {'text': text, 'italic': _bool(run.get('italic', italic), 'run italic')}
-        if 'script' in run:
-            if run['script'] not in ('sub', 'super'):
-                raise ValueError('run script must be sub or super')
-            part['script'] = run['script']
-        runs.append(part)
-    return runs
+            'textColor': _color(theme.resolve_color(obj.get('textColor', theme.text)), 'textColor', False)}
 
 
 def port_factors(item, side, offset=0.5):
@@ -108,12 +90,14 @@ def line_points(line):
     return [(line['x1'], line['y1']), *middle, (line['x2'], line['y2'])]
 
 
-def _item(raw, defaults, base_dir):
+def _item(raw, defaults, base_dir, theme):
     kind = raw.get('kind')
     if not isinstance(kind, str) or kind not in KINDS:
         raise ValueError(f'unknown kind {kind!r}; choose from {", ".join(sorted(KINDS))}')
-    allowed = {'kind', 'id', 'text'} | STYLE | _EXTRA.get(kind, set())
-    if kind in ('text', 'rect', 'roundRect', 'ellipse', 'diamond'):
+    allowed = {'kind', 'id', 'text', 'role'} | STYLE | _EXTRA.get(kind, set())
+    if kind in SHAPES:
+        allowed.add('dashed')
+    if kind == 'text' or kind in SHAPES:
         allowed.add('runs')
     if kind in BOXES:
         allowed |= {'x', 'y', 'w', 'h', 'rotation'}
@@ -121,7 +105,17 @@ def _item(raw, defaults, base_dir):
     ident = _text(raw.get('id'), 'id')
     if not ident.strip() or any(c in ident for c in '\t\n'):
         raise ValueError('id must be a nonempty, single-line identifier')
-    item = {'id': ident, 'kind': kind, **_style({**defaults, **raw}, kind), 'text': _text(raw.get('text', ''), 'text')}
+    item = {'id': ident, 'kind': kind, **_style({**defaults, **raw}, kind, theme),
+            'text': _text(raw.get('text', ''), 'text')}
+    if 'role' in raw:
+        role = raw['role']
+        if role not in ROLES:
+            raise ValueError(f'role must be one of {", ".join(ROLES)}')
+        if role == 'panel' and kind not in ('rect', 'roundRect'):
+            raise ValueError('a panel must be a rect or roundRect')
+        if role == 'junction' and kind not in SHAPES:
+            raise ValueError('a junction must be a node shape')
+        item['role'] = role
     if 'stack' in raw:
         item['stack'] = _text(raw['stack'], 'stack')
     if 'runs' in raw:
@@ -222,7 +216,7 @@ def attach_ports(items, tolerance=0.5):
         return math.floor(v / tolerance)
 
     for item in items:
-        if item['kind'] not in ('rect', 'roundRect', 'ellipse', 'diamond'):
+        if item['kind'] not in SHAPES or (item.get('role') == 'panel' and is_guide(item)):
             continue
         for side in SIDES:
             px, py = port_position(item, side)
@@ -271,12 +265,16 @@ def _endpoints(line, objects):
 
 
 def normalize(scene, base_dir=None):
-    _fields(scene, {'schemaVersion', 'width', 'height', 'items', 'background', 'defaults', 'snap', 'datasets', 'overrides'}, 'scene')
+    _fields(scene, {'schemaVersion', 'width', 'height', 'items', 'background', 'defaults',
+                    'snap', 'datasets', 'overrides', 'theme', 'palette'}, 'scene')
+    theme = scene_theme(scene)
     version = scene.get('schemaVersion', CURRENT_SCHEMA_VERSION)
     if type(version) is not int or version < 1 or version > CURRENT_SCHEMA_VERSION:
         raise ValueError(f'schemaVersion must be between 1 and {CURRENT_SCHEMA_VERSION}')
-    width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
-    background = _color(scene.get('background', '#FFFFFF'), 'background', False)
+    fixed_canvas = 'width' in scene or 'height' in scene
+    if fixed_canvas:
+        width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
+    background = _color(theme.resolve_color(scene.get('background', '#FFFFFF')), 'background', False)
     defaults = scene.get('defaults', {})
     _fields(defaults, STYLE, 'defaults')
     base = Path(base_dir) if base_dir is not None else Path.cwd()
@@ -284,13 +282,14 @@ def normalize(scene, base_dir=None):
     overrides = scene.get('overrides', {})
     if not isinstance(overrides, dict):
         raise ValueError('overrides must be keyed by expanded ID')
+    sizing = Sizing(defaults, overrides, sources)
     objects, groups = {}, set()
-    for index, raw in enumerate(_list(scene.get('items'), 'items')):
+    for index, raw in enumerate(root_items(scene)):
         if not isinstance(raw, dict):
             raise ValueError(f'items[{index}] must be an object')
         try:
             local_groups = set()
-            for parents, primitive in expand(raw):
+            for parents, primitive in expand(raw, theme, sizing):
                 if overrides and primitive.get('id') in overrides:
                     patch = overrides[primitive['id']]
                     if not isinstance(patch, dict) or {'id', 'kind'} & patch.keys():
@@ -303,7 +302,7 @@ def normalize(scene, base_dir=None):
                                 raise ValueError(f'{delta} requires a positioned item without an absolute {axis} override')
                             primitive[axis] += _number(primitive.pop(delta), delta)
                 primitive, link = materialize(primitive, sources)
-                item = _item(primitive, defaults, base)
+                item = _item(primitive, defaults, base, theme)
                 if link:
                     item['binding'] = link
                 if parents:
@@ -324,6 +323,8 @@ def normalize(scene, base_dir=None):
     lines = [item for item in objects.values() if item['kind'] == 'line']
     for line in lines:
         _endpoints(line, objects)
+    if not fixed_canvas:
+        width, height = canvas_size(objects.values())
     automatic = [line for line in lines if line.get('route')]
     if automatic:
         allocate_ports(automatic)

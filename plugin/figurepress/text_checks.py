@@ -2,14 +2,21 @@
 
 from functools import lru_cache
 import math
+import os
 import shutil
 import subprocess
 import unicodedata
+
+from fields import SCRIPT_SCALE, _bool, _size, _text, _text_runs
 
 
 @lru_cache(maxsize=1)
 def installed_fonts():
     tool = shutil.which('fc-list')
+    if not tool and os.name == 'posix':
+        # Desktop clients often omit Homebrew from PATH. Use the same font
+        # metrics for files opened from the app and from a terminal.
+        tool = shutil.which('fc-list', path='/opt/homebrew/bin:/usr/local/bin:/usr/bin')
     if not tool:
         return {}
     result = subprocess.run([tool, '-f', r'%{family}\t%{file}\t%{style}\n'], capture_output=True, text=True)
@@ -34,21 +41,49 @@ def _font(path):
         return None
 
 
+def _text_width(text, size, font):
+    if not (font and hasattr(font, 'getlength')):
+        return size * sum(1 if unicodedata.east_asian_width(c) in 'WF' else 0.55 for c in text)
+    if not any(unicodedata.east_asian_width(c) in 'WF' for c in text):
+        return font.getlength(text) * size / 100
+    # Latin fonts (such as Arial) measure CJK chars as narrow .notdef boxes; keep full-width advance.
+    total, chunk = 0.0, []
+    for char in text:
+        if unicodedata.east_asian_width(char) in 'WF':
+            if chunk:
+                total += font.getlength(''.join(chunk)) * size / 100
+                chunk.clear()
+            total += max(font.getlength(char) * size / 100, size)
+        else:
+            chunk.append(char)
+    if chunk:
+        total += font.getlength(''.join(chunk)) * size / 100
+    return total
+
+
 def _measure(obj, path):
     size = obj['fontSize']
     font = _font(path) if path else None
-
-    def width(text):
-        if font and hasattr(font, 'getlength'):
-            return font.getlength(text)*size/100
-        return size*sum(1 if unicodedata.east_asian_width(c) in 'WF' else 0.55 for c in text)
-
-    lines = obj['text'].split('\n')
-    if obj.get('runs'):
-        w = sum(width(r['text'])*(0.72 if r.get('script') else 1) for r in obj['runs'])
+    runs = obj.get('runs')
+    if runs:
+        w = sum(_text_width(r['text'], size, font) * (SCRIPT_SCALE if r.get('script') else 1) for r in runs)
+        lines = 1
     else:
-        w = max(map(width, lines))
-    return w*(1.04 if obj.get('bold') else 1), len(lines)*size*1.12
+        parts = obj.get('text', '').split('\n')
+        w = max((_text_width(line, size, font) for line in parts), default=0.0)
+        lines = len(parts)
+    return w * (1.04 if obj.get('bold') else 1), lines * size * 1.12
+
+
+def measure_label(obj):
+    """Use the same metrics before placement as the final text overflow check."""
+    family = _text(obj.get('fontFamily', 'Arial'), 'fontFamily')
+    probe = dict(fontSize=_size(obj.get('fontSize', 16), 'fontSize'),
+                 bold=_bool(obj.get('bold', False), 'bold'),
+                 text=_text(obj.get('text', ''), 'text'))
+    if 'runs' in obj:
+        probe['runs'] = _text_runs(obj['runs'], False)
+    return _measure(probe, installed_fonts().get(family.casefold()))
 
 
 def _ink_box(obj, width, height):
@@ -59,7 +94,7 @@ def _ink_box(obj, width, height):
     return dict(obj, x=x, y=obj['y']+(obj['h']-height)/2, w=width, h=height)
 
 
-def _cells(table):
+def table_cells(table):
     if 'cells' in table:
         yield from table['cells']
         return
@@ -71,7 +106,7 @@ def _cells(table):
 
 
 def check_text(obj, fonts, visible, report):
-    parts = _cells(obj) if obj['kind'] == 'table' else (obj,)
+    parts = table_cells(obj) if obj['kind'] == 'table' else (obj,)
     for part in parts:
         if not part.get('text') or not part.get('fontSize'):
             continue

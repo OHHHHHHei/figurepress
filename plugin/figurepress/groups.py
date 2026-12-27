@@ -4,7 +4,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from math import cos, radians, sin
 
-from layout import translate
+from fields import _list, _number, _point, _text
 
 
 @dataclass(frozen=True)
@@ -30,6 +30,28 @@ class Frame:
         sx = self.sx * (geo['w']/extent[0] if extent[0] else 1)
         sy = self.sy * (geo['h']/extent[1] if extent[1] else 1)
         return Frame(x-offset[0]*sx, y-offset[1]*sy, sx, sy)
+
+
+def translate(item, prefix, dx, dy):
+    item = {**item, 'id': prefix + _text(item.get('id'), 'id')}
+    for field in ('from', 'to', 'stack'):
+        if field in item:
+            item[field] = prefix + _text(item[field], field)
+    for key, shift in (('x', dx), ('y', dy)):
+        for suffix in ('', '1', '2'):
+            if key + suffix in item:
+                item[key + suffix] = _number(item[key + suffix], key) + shift
+
+    def move(value):
+        px, py = _point(value, 'point')
+        return [px+dx, py+dy]
+
+    for key in ('points', 'via'):
+        if key in item:
+            item[key] = [move(p) for p in _list(item[key], key)]
+    if 'control' in item:
+        item['control'] = move(item['control'])
+    return item
 
 
 def bounds(item):
