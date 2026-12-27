@@ -76,12 +76,39 @@ class CompositionTests(unittest.TestCase):
             self.assertEqual(merged['p-3']['x'], 700)
             self.assertEqual(merged['p-1']['text'], changes[0]['text'])
 
+            spaced = root / 'spaced.json'
+            spaced.write_text(json.dumps(dict(scene, items=[dict(flow, gap=88)])))
+            result = merge_scene(base, spaced, moved, root / 'combined', ['svg'])
+            self.assertTrue(result['merged'])
+            merged = indexed(normalize(json.loads(Path(result['output']).read_text())))
+            self.assertEqual(merged['p-2']['x'], merged['p-1']['w'] + 88)
+            self.assertEqual(merged['p-3']['x'], 700)
+
             changes.append(dict(id='p-3', x=600))
             current = edit_scene(base, root / 'current', changes, ['svg'])['files']['json']
             result = merge_scene(base, current, moved, root / 'conflict', ['svg'])
             self.assertFalse(result['merged'])
             self.assertEqual(result['conflicts'][0]['current'], 600)
             self.assertFalse((root / 'conflict.json').exists())
+
+    def test_merge_keeps_local_position_when_native_label_expands(self):
+        flow = dict(kind='pipeline', id='p', fit=True, nodes=['A', 'B', 'C'])
+        scene = dict(width=1050, height=200, items=[flow])
+        with TemporaryDirectory() as folder:
+            root = Path(folder)
+            base = root / 'base.json'
+            base.write_text(json.dumps(scene))
+            diagram = render_figure(scene, root / 'base', ['drawio'])['files']['drawio']
+            current = edit_scene(base, root / 'current', [dict(id='p-3', x=600)], ['svg'])['files']['json']
+            native = root / 'edited.drawio'
+            label = 'An expanded input label for a longer pipeline'
+            call_tool('edit_drawio', dict(source=diagram, output=str(native), changes=[dict(id='n-p-1', label=label)]))
+            result = merge_scene(base, current, native, root / 'merged', ['svg'])
+            self.assertTrue(result['merged'])
+            merged = indexed(normalize(json.loads(Path(result['output']).read_text())))
+            self.assertEqual(merged['p-1']['text'], label)
+            self.assertGreater(merged['p-2']['x'], indexed(normalize(scene))['p-2']['x'])
+            self.assertEqual(merged['p-3']['x'], 600)
 
     def test_nested_groups_keep_the_same_grid_and_native_ids(self):
         source = ROOT / 'examples/dilation.json'

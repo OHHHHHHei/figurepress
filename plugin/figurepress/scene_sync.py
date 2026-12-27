@@ -1,5 +1,6 @@
 """Compare, merge and convert FigurePress scenes and native documents."""
 
+from copy import deepcopy
 from pathlib import Path
 import json
 import math
@@ -14,6 +15,7 @@ from scene_schema import load_scene, migrate_scene
 GEOMETRY = {'x', 'y', 'w', 'h', 'rotation', 'x1', 'y1', 'x2', 'y2', 'points', 'via', 'control',
             'strokeWidth', 'fontSize'}
 TEXT_STYLE = {'fontFamily', 'fontSize', 'textColor', 'bold', 'italic', 'align'}
+SIZE_INPUTS = {'w', 'h', 'text', 'runs', 'data', 'fontSize', 'fontFamily', 'bold', 'italic'}
 EDITABLE = GEOMETRY | TEXT_STYLE | {
     'text', 'runs', 'fill', 'stroke', 'arrow', 'dashed', 'closed', 'role',
     'from', 'to', 'fromSide', 'toSide', 'fromOffset', 'toOffset', 'route', 'bus',
@@ -171,26 +173,57 @@ def _merge_data(base, current, native):
     return merged, conflicts
 
 
-def _remove_reflow_moves(before, local, incoming, current, directory):
+def _restore_spacing(original, revised):
+    """Reset only layout gaps in a scratch copy, keeping authored positions."""
+    previous = {item['id']: item for item in original}
+    for item in revised:
+        old = previous.get(item['id'])
+        if not old or old['kind'] != item['kind']:
+            continue
+        for key in ('gap', 'siblingGap', 'gapX', 'gapY'):
+            if key in old:
+                item[key] = old[key]
+            else:
+                item.pop(key, None)
+        if 'items' in item:
+            _restore_spacing(old.get('items', []), item['items'])
+
+
+def _remove_reflow_moves(before, local, incoming, base, current, directory):
     """Distinguish a sibling's automatic displacement from an authored position edit."""
     shared = [(ident, axis) for ident, fields in incoming.items() for axis in ('x', 'y')
               if axis in fields and axis in local.get(ident, {})]
     if not shared:
         return
 
-    # Keep every current edit except size changes. If the coordinate returns to
-    # its base value, resizing alone accounts for the apparent local move.
-    overrides = current.get('overrides', {}).copy()
+    # If the coordinate returns to its base value with the old sizes and gaps,
+    # layout alone accounts for the apparent local move.
+    probe = deepcopy(current)
+    _restore_spacing(base['items'], probe['items'])
     for ident, fields in local.items():
         sizes = {k: before[ident][k] for k in ('w', 'h') if k in fields}
         if sizes:
-            overrides[ident] = {**overrides.get(ident, {}), **sizes}
-    if overrides == current.get('overrides', {}):
+            probe.setdefault('overrides', {}).setdefault(ident, {}).update(sizes)
+    if probe == current:
         return
-    fixed = _snapshot(dict(current, overrides=overrides), directory)
+    fixed = _snapshot(probe, directory)
     for ident, axis in shared:
         if _same(axis, fixed[ident][axis], before[ident][axis]):
             del local[ident][axis]
+
+
+def _manual_positions(base, current, local):
+    """Reapply explicit local moves after incoming edits resize their siblings."""
+    original = base.get('overrides', {})
+    for ident, patch in current.get('overrides', {}).items():
+        old = original.get(ident, {})
+        fields = local.get(ident, {})
+        position = {}
+        for axis in ('x', 'y'):
+            if axis in fields and any(k in patch and patch[k] != old.get(k) for k in (axis, 'd'+axis)):
+                position[axis] = fields[axis]
+        if position:
+            yield dict(id=ident, **position)
 
 
 def merge_scene(base, current, native, output, formats=None):
@@ -204,7 +237,7 @@ def merge_scene(base, current, native, output, formats=None):
     incoming, native_issues, _ = _native_changes(before, base_raw, native)
     issues = current_issues + native_issues
     if not issues:
-        _remove_reflow_moves(before, local, incoming, current_raw, current_path.parent)
+        _remove_reflow_moves(before, local, incoming, base_raw, current_raw, current_path.parent)
     changes, conflicts = [], []
     for ident, incoming_fields in incoming.items():
         existing = local.get(ident, {})
@@ -225,6 +258,8 @@ def merge_scene(base, current, native, output, formats=None):
             changes.append(patch)
     if conflicts or issues:
         return {'merged': False, 'output': None, 'conflicts': conflicts, 'issues': issues}
+    if any(SIZE_INPUTS.intersection(patch) for patch in changes):
+        changes.extend(_manual_positions(base_raw, current_raw, local))
     written = apply_revision(current_raw, current_path.parent, output, changes, formats)
     return {**written, 'merged': True, 'output': written['files']['json'], 'conflicts': [], 'issues': []}
 
