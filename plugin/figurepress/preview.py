@@ -90,7 +90,7 @@ def _diagram(source, png, width, tmp, index=0):
     return "draw.io Desktop"
 
 
-def _svg(source, png, width, tmp):
+def _svg(source, png, width):
     tool = _program(("resvg", "rsvg-convert"))
     if not tool:
         raise RuntimeError("SVG to PNG requires resvg or rsvg-convert on PATH. The source SVG also opens in a browser.")
@@ -165,7 +165,7 @@ def render_preview(source, output, width=1600, *, slide=1, page=None, region=Non
         if kind == '.pptx':
             renderer = _slide(source, png, width, tmp, index, crop)
         elif not fast:
-            renderer = _diagram(source, png, width, tmp, index) if kind == '.drawio' else _svg(source, png, width, tmp)
+            renderer = _diagram(source, png, width, tmp, index) if kind == '.drawio' else _svg(source, png, width)
             if crop:
                 try:
                     from PIL import Image

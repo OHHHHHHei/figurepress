@@ -85,4 +85,35 @@ class SceneSyncTest(unittest.TestCase):
         self.assertFalse(result['merged'])
         self.assertFalse((self.root / 'conflict.json').exists())
 
+    def _merge_pptx(self, current, change):
+        path = self.root / 'current.json'
+        path.write_text(json.dumps(current), encoding='utf-8')
+        edited = self.root / 'edited.pptx'
+        call_tool('edit_pptx', dict(source=self.files['pptx'], output=str(edited), changes=[change]))
+        return merge_scene(self.source, path, edited, self.root / 'merged', ['drawio'])
 
+    def test_three_way_merge_keeps_nonconflicting_edits(self):
+        current = json.loads(self.source.read_text())
+        current['items'][0]['text'] = 'Current'
+        result = self._merge_pptx(current, dict(id='4', label='Native'))
+        self.assertTrue(result['merged'])
+        saved = json.loads((self.root / 'merged.json').read_text())
+        self.assertEqual(saved['items'][0]['text'], 'Current')
+        self.assertEqual(saved['items'][2]['text'], 'Native')
+
+    def test_three_way_merge_reports_conflict_without_output(self):
+        current = json.loads(self.source.read_text())
+        current['items'][2]['text'] = 'Current'
+        result = self._merge_pptx(current, dict(id='4', label='Native'))
+        self.assertFalse(result['merged'])
+        self.assertEqual(result['conflicts'][0]['field'], 'text')
+        self.assertEqual(result['conflicts'][0]['base'], '记录逐日雨量')
+        self.assertFalse((self.root / 'merged.json').exists())
+
+    def test_three_way_merge_reports_dataset_base_value(self):
+        current = json.loads(self.source.read_text())
+        current['datasets']['weekly']['values'][0] = 7.7
+        result = self._merge_pptx(current, dict(id='12', cells=[dict(row=2, column=2, label='8.8')]))
+        self.assertFalse(result['merged'])
+        conflict = next(item for item in result['conflicts'] if item['field'] == 'data[1].value')
+        self.assertEqual((conflict['base'], conflict['current'], conflict['native']), (6.2, 7.7, 8.8))

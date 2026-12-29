@@ -1,4 +1,4 @@
-# FigurePress 绘图耗时对照
+# FigurePress v0.1.0 绘图耗时对照（历史记录）
 
 2026-12-09，在 Apple M5、macOS 27.2.1、Node 24.14.0、Python 3.12.14 上比较 Scientific Illustrator v1.5.4 与 FigurePress 0.1.0。两版绘制同一张 960 × 720 像素的双列流程图，含一个标题、八个带标签的节点和六个绑定端点的箭头。
 

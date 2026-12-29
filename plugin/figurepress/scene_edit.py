@@ -118,22 +118,28 @@ def edit_scene(source, output, changes, formats=None, *, review=None):
     return apply_revision(scene, source.parent, output, _list(changes, 'changes'), formats, review=review)
 
 
+def output_stem(output):
+    """Accept either a JSON filename or the prefix shared by all outputs."""
+    stem = Path(output).expanduser().resolve()
+    return stem.with_suffix('') if stem.suffix.lower() == '.json' else stem
+
+
 def apply_revision(scene, origin, output, changes, formats, *, review=None):
     """Apply a diff to a loaded scene. An empty sync still produces the requested files."""
-    stem = Path(output).expanduser().resolve()
-    if stem.suffix.lower() == '.json':
-        stem = stem.with_suffix('')
+    stem = output_stem(output)
     updated = _apply(scene, changes) if changes else []
-    return write_revision(scene, origin, stem, formats, updated, review=review)
-
-
-def write_revision(scene, origin, stem, formats, updated, *, review=None):
-    """Save a revision alongside its exports, keeping relative assets usable."""
-    target = Path(str(stem)+'.json')
-    if origin != target.parent:
-        _rebase(scene, origin, target.parent)
+    if origin != stem.parent:
+        _rebase(scene, origin, stem.parent)
         for patch in scene.get('overrides', {}).values():
-            _rebase(patch, origin, target.parent)
+            _rebase(patch, origin, stem.parent)
+    result = write_revision(scene, stem, formats, review=review)
+    result['updated'] = updated
+    return result
+
+
+def write_revision(scene, stem, formats, *, review=None):
+    """Replace the scene JSON only after all requested exports succeed."""
+    target = Path(str(stem)+'.json')
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix='.figurepress-') as folder:
         staged = Path(folder)/target.name
@@ -141,5 +147,4 @@ def write_revision(scene, origin, stem, formats, updated, *, review=None):
         result = render_figure(scene, stem, formats, target.parent, review=review)
         staged.replace(target)
     result['files']['json'] = str(target)
-    result['updated'] = updated
     return result

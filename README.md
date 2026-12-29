@@ -20,7 +20,7 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 生成和编辑文件无需启动桌面应用。按已保存文档的打印布局预览和导出 PDF 时，draw.io 使用 draw.io Desktop，PPTX 使用 LibreOffice。
 
-[科研组件示例](examples/components.json) · [降水观测样图](examples/rainfall.drawio) · [矢量 PDF](output/pdf/rainfall.pdf)
+[科研组件示例](examples/components.json) · [降水观测示例](examples/rainfall.json) · [draw.io](examples/rainfall.drawio) · [PowerPoint](examples/rainfall.pptx) · [矢量 PDF](output/pdf/rainfall.pdf)
 
 ## 使用
 
@@ -61,7 +61,7 @@ python3 scripts/package_plugins.py --install
 
 运行 `python3 scripts/package_plugins.py --doctor` 可核对各客户端的插件版本、绘图 Skill、MCP 工具和实际使用的 Python。新进程缺少场景 PNG 或 PDF 渲染能力时，检查会报告缺项并返回非零状态。用 `figurepress_status` 查看当前会话的状态。
 
-[查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
+[查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [v0.1.0 历史测速](bench/RESULTS.md)
 
 项目以 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) 为功能参考，独立实现绘图和导出。
 

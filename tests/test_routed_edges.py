@@ -7,7 +7,7 @@ from zipfile import ZipFile
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'plugin' / 'figurepress'))
 from pptx_export import pptx_bytes
-from render import _outside_canvas
+from spatial import outside_canvas
 from scene import normalize
 from vector_export import drawio_bytes, svg_bytes
 
@@ -31,10 +31,10 @@ class RoutedEdgesTests(unittest.TestCase):
         self.assertEqual((back['x1'], back['y1'], back['x2'], back['y2']), (200, 60, 40, 60))
         self.assertEqual((route['toSide'], route['x2'], route['y2']), ('bottom', 200, 60))
         raw['items'][2]['control'][1] = 220  # Control is outside, but curve peaks at y=140.
-        self.assertEqual(_outside_canvas(normalize(raw)), [])
+        self.assertEqual(outside_canvas(normalize(raw)), [])
         raw['items'][2]['control'][1] = 260
         raw['items'][3]['via'][1][0] = 250
-        self.assertEqual(_outside_canvas(normalize(raw)), ['back', 'route'])
+        self.assertEqual(outside_canvas(normalize(raw)), ['back', 'route'])
 
     def test_rejects_ambiguous_routes_and_invalid_positions(self):
         for fields in ({'via': [[0, 0]], 'control': [20, 25]}, {'control': [1]}, {'via': []},

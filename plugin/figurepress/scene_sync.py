@@ -2,11 +2,10 @@
 
 from copy import deepcopy
 from pathlib import Path
-import json
 import math
 
 from native_scene import read_native
-from scene_edit import apply_revision
+from scene_edit import apply_revision, output_stem, write_revision
 from scene import normalize
 from scene_schema import load_scene, migrate_scene
 
@@ -276,11 +275,8 @@ def sync_scene(source, native, output, formats=None):
 
 def write_imported_scene(source, output, formats=None, *, slide=1, page=None, all_pages=False):
     """Persist one native page, or every page as numbered scene files."""
-    from render import render_figure
     source = Path(source).expanduser().resolve()
-    stem = Path(output).expanduser().resolve()
-    if stem.suffix.lower() == '.json':
-        stem = stem.with_suffix('')
+    stem = output_stem(output)
     if all_pages:
         from native_scene import native_page_names
         page_names = native_page_names(source)
@@ -297,14 +293,9 @@ def write_imported_scene(source, output, formats=None, *, slide=1, page=None, al
     if scene is None:
         return {'source': str(source), 'files': {}, 'issues': issues,
                 'imported_objects': 0, 'skipped_objects': skipped}
-    target = Path(str(stem)+'.json')
-    target.parent.mkdir(parents=True, exist_ok=True)
-    scene = migrate_scene(scene)
-    target.write_text(json.dumps(scene, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
-    result = render_figure(scene, stem, formats, target.parent)
-    result['files']['json'] = str(target)
+    result = write_revision(migrate_scene(scene), stem, formats)
     result['source'] = str(source)
     result['issues'] = issues
-    result['imported_objects'] = result.get('objects', len(scene.get('items', [])))
+    result['imported_objects'] = result['objects']
     result['skipped_objects'] = skipped
     return result

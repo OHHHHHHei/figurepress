@@ -13,6 +13,7 @@ from unittest.mock import patch
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'plugin' / 'figurepress'))
 
+from api import normalize_formats
 from server import handle
 
 
@@ -36,6 +37,13 @@ class MCPReviewTests(unittest.TestCase):
         self.scene = dict(width=1800, height=500, items=[
             dict(kind='text', id='name', text='Long label', x=20, y=12, w=13, h=19)])
 
+    def test_mcp_boundary_rejects_missing_and_unknown_arguments(self):
+        self.assertTrue(call('import_figure', output=self.stem)['isError'])
+        self.assertTrue(call('figurepress_bootstrap', extra=True)['isError'])
+        self.assertEqual(normalize_formats(['drawio', 'drawio', 'pptx']), ['drawio', 'pptx'])
+        with self.assertRaises(ValueError):
+            normalize_formats(['unknown'])
+
     def test_inline_preview_is_optional_and_print_issues_are_actionable(self):
         with patch('mcp_review.png_from_svg') as rasterize:
             reply = call('render_figure', scene=self.scene, output=self.stem, formats=['svg'],
@@ -48,6 +56,18 @@ class MCPReviewTests(unittest.TestCase):
         for options in [dict(target_width_mm=-1), dict(inline_preview=1)]:
             result = call('render_figure', scene=self.scene, output=self.stem, **options)
             self.assertTrue(result['isError'])
+
+    def test_render_and_review_use_visible_bounds(self):
+        scene = dict(width=200, height=100, items=[
+            dict(id='rotated', kind='rect', x=20, y=10, w=120, h=20, rotation=90),
+            dict(id='inside', kind='rect', x=125, y=-10, w=20, h=60, rotation=90),
+            dict(id='curve', kind='line', x1=20, y1=40, x2=160, y2=40, control=[90, 140])])
+        reply = call('render_figure', scene=scene, output=self.stem, formats=['svg'], inline_preview=False)
+        result = json.loads(reply['content'][0]['text'])
+        self.assertEqual(result['outside_canvas'], ['rotated'])
+        check = call('validate_figure', scene=scene, checks=['outside_canvas'])
+        for report in (result['review'], json.loads(check['content'][0]['text'])):
+            self.assertEqual([i['ids'] for i in report['issues'] if i['code'] == 'outside_canvas'], [['rotated']])
 
     def test_missing_renderer_keeps_the_editable_file(self):
         with patch('mcp_review.png_from_svg', side_effect=RuntimeError('missing resvg')):

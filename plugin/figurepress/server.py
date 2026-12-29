@@ -175,49 +175,43 @@ def call_tool(name, args, *, review=None):
     if name == 'inspect_drawio':
         from drawio_edit import inspect_diagram
         return inspect_diagram(**args)
-    if name in ('import_figure', 'inspect_changes', 'sync_scene'):
-        absolute(args.get('native', args.get('source')), 'native' if 'native' in args else 'source')
     if name == 'inspect_changes':
         from scene_sync import inspect_changes
         return inspect_changes(absolute(args['source'], 'source'), absolute(args['native'], 'native'))
-    if name == 'import_figure':
-        output = absolute(args.get('output'), 'output')
-        from scene_sync import write_imported_scene
-        return write_imported_scene(absolute(args['source'], 'source'), output,
-                                    normalize_formats(args.get('formats')), slide=args.get('slide', 1), page=args.get('page'),
-                                    all_pages=args.get('all_pages', False))
-    if name == 'sync_scene':
-        output = absolute(args.get('output'), 'output')
-        from scene_sync import sync_scene
-        return sync_scene(absolute(args['source'], 'source'), absolute(args['native'], 'native'),
-                          output, normalize_formats(args.get('formats')))
     if name == 'figurepress_bootstrap':
         from bootstrap import bootstrap
         return bootstrap(args.get('install', False))
+
     output = absolute(args.get('output'), 'output')
+    formats = normalize_formats(args.get('formats'))
     if name == 'render_figure':
         if ('scene' in args) == ('scene_path' in args):
             raise ValueError('provide exactly one of scene or scene_path')
         if 'scene_path' in args:
-            return render_file(absolute(args['scene_path'], 'scene_path'), output,
-                               normalize_formats(args.get('formats')), review=review)
-        return render_figure(args['scene'], output, normalize_formats(args.get('formats')), Path(output).parent,
-                             review=review)
+            return render_file(absolute(args['scene_path'], 'scene_path'), output, formats, review=review)
+        return render_figure(args['scene'], output, formats, Path(output).parent, review=review)
     if name == 'merge_scene':
         from scene_sync import merge_scene
         return merge_scene(absolute(args['base'], 'base'), absolute(args['current'], 'current'),
-                           absolute(args['native'], 'native'), output, normalize_formats(args.get('formats')))
+                           absolute(args['native'], 'native'), output, formats)
     if name == 'preview_diff':
         from visual_diff import visual_diff
         return visual_diff(absolute(args['before'], 'before'), absolute(args['after'], 'after'),
                            output, args.get('width', 1600),
                            slide=args.get('slide', 1), page=args.get('page'))
     source = absolute(args.get('source'), 'source')
+    if name == 'import_figure':
+        from scene_sync import write_imported_scene
+        return write_imported_scene(source, output, formats, slide=args.get('slide', 1),
+                                    page=args.get('page'), all_pages=args.get('all_pages', False))
+    if name == 'sync_scene':
+        from scene_sync import sync_scene
+        return sync_scene(source, absolute(args['native'], 'native'), output, formats)
     if name == 'edit_scene':
         from scene_edit import edit_scene
-        return edit_scene(source, output, args.get('changes'), normalize_formats(args.get('formats')), review=review)
+        return edit_scene(source, output, args.get('changes'), formats, review=review)
     if name == 'render_svg_reference':
-        return render_file(source, output, normalize_formats(args.get('formats')), svg=True, review=review)
+        return render_file(source, output, formats, svg=True, review=review)
     if name == 'edit_pptx':
         from pptx_edit import edit_pptx
         return edit_pptx(source, output, args.get('changes'), args.get('slide', 1),

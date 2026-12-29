@@ -221,7 +221,3 @@ def native_page_names(source):
         with pptx_read.presentation(path) as (_, paths, _):
             return list(range(1, len(paths) + 1))
     raise ValueError('expected .drawio or .pptx')
-
-
-def native_page_count(source):
-    return len(native_page_names(source))

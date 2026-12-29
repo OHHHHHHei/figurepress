@@ -20,7 +20,7 @@ Keep the JSON scene to edit labels, positions and shared data by ID and regenera
 
 Creation and editing run without desktop applications. Native previews and print-layout PDF exports use draw.io Desktop for diagrams and LibreOffice for slides.
 
-[Research components](examples/components.json) · [Rainfall example](examples/rainfall.drawio) · [Vector PDF](output/pdf/rainfall.pdf)
+[Research components](examples/components.json) · [Rainfall example](examples/rainfall.json) · [draw.io](examples/rainfall.drawio) · [PowerPoint](examples/rainfall.pptx) · [Vector PDF](output/pdf/rainfall.pdf)
 
 ## Usage
 
@@ -61,7 +61,7 @@ python3 scripts/package_plugins.py --install
 
 Run `python3 scripts/package_plugins.py --doctor` to check plugin versions, drawing skills, MCP tools and the Python interpreter configured for each client. It reports missing scene PNG or PDF support in fresh processes and exits with a nonzero status. Call `figurepress_status` to check the current connection.
 
-[Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
+[Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [v0.1.0 benchmarks (Chinese)](bench/RESULTS.md)
 
 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) served as a feature reference. FigurePress implements drawing and export independently.
 

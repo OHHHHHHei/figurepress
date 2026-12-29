@@ -115,7 +115,7 @@
 ```
 
 - `pipeline` 按顺序连线。`graph` 用 `edges` 指定连接，两端可以是从 1 起的序号或节点 ID。`nodes` 接收文字或含 `id`、`kind`、`runs`、尺寸、坐标或样式的对象。节点默认 ID 为 `p-1` 等，箭头为 `p-edge-1` 等。可以从外部绑定这些 ID。
-- `direction` 为 `horizontal`（默认）或 `vertical`。按节点实际尺寸居中对齐，`gap` 默认 32。父项的 `shape`、`w`、`h` 指定节点形状和尺寸，流程默认 120 × 40 直角矩形，图默认 40 × 40 椭圆。设 `"fit": true` 时，会在 `linear` 或 `layered` 排版前按标签（含 `defaults` 与节点字体、中文、`\n` 换行及 `runs`）自动增大节点尺寸，显式或默认 `w`、`h` 作为最小值。更新标签或绑定值时重新测量。省略 `fit` 保持原有固定尺寸。`edgeStyle` 可设 `stroke`、`strokeWidth`、`dashed`、`arrow`。
+- `direction` 为 `horizontal`（默认）或 `vertical`。按节点实际尺寸居中对齐，`gap` 默认 32。父项的 `shape`、`w`、`h` 指定节点形状和尺寸，流程节点默认 120 × 40，形状随主题变化，图默认 40 × 40 椭圆。设 `"fit": true` 时，会在 `linear` 或 `layered` 排版前按标签（含 `defaults` 与节点字体、中文、`\n` 换行及 `runs`）自动增大节点尺寸，显式或默认 `w`、`h` 作为最小值。更新标签或绑定值时重新测量。省略 `fit` 保持原有固定尺寸。`edgeStyle` 可设 `stroke`、`strokeWidth`、`dashed`、`arrow`。
 - `matrix` 的 `w`、`h` 是单格尺寸，默认 16 × 16。`rows` 默认 1，`columns` 必填。`gapX`、`gapY` 默认 0。单格 ID 如 `m-1-2`（第一行第二列）。
 - `distribution` 按非负数值的比例画无标签柱条，最高柱占满指定高度，零值保留空位。`w`、`h` 是总尺寸，`gap` 默认 4。柱条 ID 如 `d-bar-2`。矩阵与分布图均可传单色或每列一色的 `fills`。
 - `group` 把 `items` 的局部坐标平移到 `x,y`。`repeat` 再按 `count` 复制，`dx,dy` 是每次偏移。组内的 ID 和引用自动加前缀，如 `groupId-p-1` 或 `repeatId-2-p-1`。组内连线使用局部 ID，跨组连线在组外用完整 ID。两者默认展开为独立图元。设置 `native:true` 时，PPTX 和 draw.io 保留原生分组，支持嵌套和整组移动。
@@ -134,7 +134,7 @@
 
 - `neuralNetwork` 的 `layers:[3,4,2]` 生成全连接层，`w,h` 指定节点大小。节点 ID 如 `net-2-4`。`gap`、`siblingGap` 和 `edgeStyle` 可调。
 - `featureMap` 的 `count` 指定平面数，`dx,dy` 指定偏移，`w,h` 指定每个平面大小，`text` 标记最前面的平面。平面 ID 从 `map-1` 开始。
-- `attention` 生成缩放点积注意力示意图，包含 Q、K、V、分数、缩放、Softmax 和输出节点。支持 `w,h,gap,siblingGap,direction,edgeStyle,shape`。默认用直角矩形，旧稿可指定 `"shape":"roundRect"`。ID 后缀分别为 `q,k,v,scores,scale,softmax,output`。
+- `attention` 生成缩放点积注意力示意图，包含 Q、K、V、分数、缩放、Softmax 和输出节点。支持 `w,h,gap,siblingGap,direction,edgeStyle,shape`。默认形状与流程节点一致，可指定 `"shape":"roundRect"`。ID 后缀分别为 `q,k,v,scores,scale,softmax,output`。
 
 ## 普通对象
 

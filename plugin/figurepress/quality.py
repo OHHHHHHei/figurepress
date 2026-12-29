@@ -1,16 +1,14 @@
 """Read-only diagnostics in 96 dpi page units. Heuristics report candidates for review."""
 
 from collections import Counter, defaultdict
-import json
 import math
-from pathlib import Path
 
 from fields import _list, _text, is_guide
 from paper_review import PAPER_CHECKS, review_paper
 from data_bindings import disagreements
-from spatial import BoxIndex, rect as _rect
+from spatial import BoxIndex, outside_canvas, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
-from render import _line_extrema
+from scene_schema import load_scene
 from lanes import Lanes
 from routing import crosses
 from scene import line_points, normalize, port_position
@@ -149,8 +147,8 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
         from document_view import document_view
         return document_view(source, slide=slide, page=page, include_data=include_data)
     if scene_path is not None:
-        path = Path(scene_path).expanduser().resolve()
-        return normalize(json.loads(path.read_text(encoding='utf-8')), path.parent)
+        raw, path = load_scene(scene_path)
+        return normalize(raw, path.parent)
     return normalize(scene)
 
 
@@ -185,15 +183,13 @@ def check_view(view, enabled, limit, target_width_mm=None):
     paper = review_paper(view, target_width_mm, report) if target_width_mm is not None else None
     measure = enabled & {'missing_font', 'text_overflow', 'overlap', 'edge_crossing'}
     fonts = _fonts() if measure else {}
+    outside = set()
+    if 'outside_canvas' in enabled:
+        # Inline reviews reuse the full list already computed for the export.
+        outside.update(view['outside_canvas'] if 'outside_canvas' in view else outside_canvas(view))
     for obj in view['items']:
-        if 'outside_canvas' in enabled:
-            if obj['kind'] == 'line':
-                points = _line_extrema(obj)
-            else:
-                x, y, u, v = _rect(obj)
-                points = [(x, y), (u, v)]
-            if any(x < -0.01 or y < -0.01 or x > view['width']+0.01 or y > view['height']+0.01 for x, y in points):
-                report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
+        if obj['id'] in outside:
+            report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
         if measure and (obj.get('text') or obj['kind'] == 'table'):
             check_text(obj, fonts, visible, report)
     glyph_message = None

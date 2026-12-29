@@ -53,7 +53,8 @@ class SlideEditTest(unittest.TestCase):
         self.assertNotIn('source', inspect_pptx(self.source, ids=['4'])['shapes'][0])
 
     def test_table_and_embedded_chart(self):
-        sample = ROOT / 'examples' / 'rainfall.pptx'
+        # The v0.1.0 table has no dataset binding. Its labels must stay independent of the chart.
+        sample = ROOT / 'tests' / 'fixtures' / 'rainfall-unbound.pptx'
         shapes = {s['name']: s for s in inspect_pptx(sample)['shapes']}
         table = shapes['measurements']['id']
         chart = shapes['weekly-totals']['id']

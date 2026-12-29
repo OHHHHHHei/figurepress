@@ -7,8 +7,8 @@ from pathlib import Path
 CURRENT_SCHEMA_VERSION = 8
 
 
-def migrate_scene(scene):
-    """Return a copy of a scene upgraded to the current schema version."""
+def validate_version(scene):
+    """Use the same supported version range for inline scenes and files."""
     if not isinstance(scene, dict):
         raise ValueError('scene must be a JSON object')
     version = scene.get('schemaVersion', 6)
@@ -16,6 +16,11 @@ def migrate_scene(scene):
         raise ValueError('schemaVersion must be a positive integer')
     if version > CURRENT_SCHEMA_VERSION:
         raise ValueError(f'scene schema {version} is newer than supported schema {CURRENT_SCHEMA_VERSION}')
+
+
+def migrate_scene(scene):
+    """Return an independent, editable copy at the current schema version."""
+    validate_version(scene)
     result = deepcopy(scene)
     # v0.8 introduces the version marker. Earlier scenes already use fields
     # understood by the current normalizer, so the migration is intentionally

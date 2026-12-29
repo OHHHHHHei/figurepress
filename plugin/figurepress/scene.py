@@ -11,7 +11,7 @@ from composition import Sizing
 from lanes import Lanes, allocate_ports
 from data_bindings import datasets, materialize
 from routing import route
-from scene_schema import CURRENT_SCHEMA_VERSION
+from scene_schema import validate_version
 from themes import CLASSIC, scene_theme
 
 
@@ -267,10 +267,8 @@ def _endpoints(line, objects):
 def normalize(scene, base_dir=None):
     _fields(scene, {'schemaVersion', 'width', 'height', 'items', 'background', 'defaults',
                     'snap', 'datasets', 'overrides', 'theme', 'palette'}, 'scene')
+    validate_version(scene)
     theme = scene_theme(scene)
-    version = scene.get('schemaVersion', CURRENT_SCHEMA_VERSION)
-    if type(version) is not int or version < 1 or version > CURRENT_SCHEMA_VERSION:
-        raise ValueError(f'schemaVersion must be between 1 and {CURRENT_SCHEMA_VERSION}')
     fixed_canvas = 'width' in scene or 'height' in scene
     if fixed_canvas:
         width, height = (_size(scene.get(k), k) for k in ('width', 'height'))
