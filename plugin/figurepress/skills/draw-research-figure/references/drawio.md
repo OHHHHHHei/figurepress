@@ -1,6 +1,6 @@
 # Edit an existing draw.io diagram
 
-After `import_figure`, check `issues` and inspect the new IDs. Edges attach to the container frame or an invisible frame in a plain group. Offset ports on boxes and ellipses can stay bound. Supported unlabelled trapezoids become polygons. Single-line labels can retain italics and scripts. Mixed fonts and sizes may change.
+After `import_figure`, check `issues` and inspect the new IDs. Edges attach to the container frame or an invisible frame in a plain group. Relative ports on boxes and ellipses can stay bound. Nonzero pixel offsets and unsupported shapes such as triangles are reported and skipped. Supported unlabelled trapezoids become polygons. Single-line labels can retain italics and scripts. Mixed fonts and sizes may change.
 
 Use `inspect_drawio` with the saved document path. Pass `ids` to inspect selected cells only. The result gives the page names and the selected page's editable cells. `page` defaults to the first page and also accepts an exact page name. Match the label, parent group and adjacent edge IDs to identify the intended cells. Pass those IDs to `edit_drawio` in one batch. Each change can set `page` to override the default. The document is saved once after all edits succeed. Search by `query`, request selected `fields`, or use `compact:true` for a short index.
 

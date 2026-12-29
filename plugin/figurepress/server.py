@@ -12,7 +12,8 @@ from themes import list_palettes
 
 INSTRUCTIONS = (
     'Make the key evidence easy to see. Show the mechanism, align comparisons or use a common scale. '
-    'Preserve uncertainty and existing conventions on edits. Prioritize user references. '
+    'Preserve uncertainty. Leave unsupported claims out. Keep existing conventions on edits. '
+    'Prioritize user references. '
     'For new designs, search_references with inline_preview=true can shortlist examples. '
     'Open the selected paper, preferably the conference version, and read the figure, caption and '
     'relevant passage together. Say if only thumbnails or notes were available. '

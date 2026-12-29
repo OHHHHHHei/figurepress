@@ -69,6 +69,35 @@ class NativeImportTest(unittest.TestCase):
         self.assertEqual(issues, [])
         self.assertEqual(imported['items'][0]['strokeWidth'], 0)
 
+    def test_drawio_child_name_does_not_shadow_page_cell(self):
+        source = self.root / 'ids.drawio'
+        source.write_text('''<mxGraphModel><root>
+          <mxCell id="x" parent="g" vertex="1" style="rhombus;"><mxGeometry width="50" height="50"/></mxCell>
+          <mxCell id="g" vertex="1" style="group;"><mxGeometry width="50" height="50"/></mxCell>
+          <mxCell id="g-x" vertex="1"><mxGeometry x="130" width="50" height="50"/></mxCell>
+          <mxCell id="link" source="x" target="g-x" edge="1"><mxGeometry relative="1"/></mxCell>
+        </root></mxGraphModel>''')
+        scene, issues = read_native(source)
+        self.assertEqual(issues, [])
+        items = {i['id']: i for i in normalize(scene)['items']}
+        link = items['link']
+        self.assertEqual(link['to'], 'g-x')
+        self.assertEqual(items[link['from']]['kind'], 'diamond')
+        self.assertEqual(items[link['to']]['kind'], 'rect')
+
+    def test_drawio_unsupported_shape_and_pixel_offset_are_reported(self):
+        source = self.root / 'partial.drawio'
+        source.write_text('''<mxGraphModel><root>
+          <mxCell id="tri" vertex="1" style="triangle;"><mxGeometry width="50" height="50"/></mxCell>
+          <mxCell id="box" vertex="1"><mxGeometry width="50" height="50"/></mxCell>
+          <mxCell id="link" source="box" target="box" edge="1" style="entryX=1;entryY=0.5;entryDy=7;">
+            <mxGeometry relative="1"/>
+          </mxCell>
+        </root></mxGraphModel>''')
+        scene, issues = read_native(source, partial=True)
+        self.assertCountEqual([issue['id'] for issue in issues], ['tri', 'link'])
+        self.assertEqual([item['id'] for item in scene['items']], ['box'])
+
     def test_failed_import_does_not_replace_json(self):
         small = dict(width=80, height=80, items=[dict(id='a', kind='rect', x=10, y=10, w=40, h=40)])
         source = render_figure(small, self.root / 'small', ['drawio'])['files']['drawio']

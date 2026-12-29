@@ -46,6 +46,16 @@ class DrawioEditTests(unittest.TestCase):
         self.source = self.root / 'original.drawio'
         self.output = self.root / 'edited.drawio'
 
+    def test_formula_keeps_cell_wide_italics_after_edit(self):
+        self.source.write_text(GRAPH.replace('value="End"', 'style="text;html=1;fontStyle=3;" '
+                                             'value="p&lt;sub&gt;t&lt;/sub&gt;"'))
+        runs = inspect_diagram(self.source, ids=['end'])['cells'][0]['runs']
+        self.assertEqual(runs, [dict(text='p', italic=True), dict(text='t', italic=True, script='sub')])
+        edit_diagram(self.source, self.output, [dict(id='end', runs=runs)])
+        cell = inspect_diagram(self.output, ids=['end'])['cells'][0]
+        self.assertEqual(cell['runs'], runs)
+        self.assertEqual(cell['style']['fontStyle'], '1')  # Bold stays on the cell.
+
     def test_batch_changes_only_selected_cells_and_page(self):
         other_page = compressed(GRAPH)
         for use_compression in (False, True):

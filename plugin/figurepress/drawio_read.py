@@ -153,8 +153,9 @@ def describe(ident, outer, cell):
     style = cell.get('style', '')
     settings = style_map(style)
     tokens = style.split(';')
-    if 'ellipse' in tokens:
-        settings.setdefault('shape', 'ellipse')
+    for token in tokens:
+        if token in ('ellipse', 'rhombus', 'triangle'):
+            settings.setdefault('shape', token)
     owner, key = label_field(outer, cell)
     raw = owner.get(key, '')
     geometry = _child(cell, 'mxGeometry')
@@ -184,6 +185,11 @@ def describe(ident, outer, cell):
     if label and label.runs and '\n' not in result['label'] and (
             raw.startswith('<span style="white-space:pre">') or
             any(r['italic'] or 'script' in r for r in label.runs)):
+        # Rich text edits replace the cell-wide italic flag with per-run styling.
+        flags = settings.get('fontStyle', '')
+        if flags.isdigit() and int(flags) & 2:
+            for run in label.runs:
+                run['italic'] = True
         result['runs'] = label.runs
     if kind == 'edge' and geometry is not None:
         box.update(_edge_geometry(geometry, settings.get('curved') == '1'))

@@ -86,6 +86,8 @@ def _edge(obj, objects):
     for key, port in [('from', 'exit'), ('to', 'entry')]:
         if key not in fields:
             continue
+        if any(float(style.get(port + axis, 0)) for axis in ('Dx', 'Dy')):
+            raise ValueError(f'unsupported pixel offset at {port} port')
         if 'fp'+key+'Side' in style:
             fields[key+'Side'] = style['fp'+key+'Side']
             fields[key+'Offset'] = float(style['fp'+key+'Offset'])
@@ -244,28 +246,38 @@ def _containers(page, objects):
         targets[ident] = name
         page.names[name] = name
         frames[name] = ident, dict(frame, id=name)
+        children[ident].append(name)
         if item['kind'] != 'group':
             page.objects[ident] = parent, dict(kind='group', id=ident, native=True,
                                                x=item['x'], y=item['y'], items=[])
 
     # Paint each container's frame behind all its original children.
     page.objects = {**frames, **page.objects}
-    for ident, (parent, item) in page.objects.items():
+    for _, item in page.objects.values():
         for end in ('from', 'to'):
             if item.get(end) in targets:
                 item[end] = targets[item[end]]
-        if parent not in page.objects or 'scene_id' in objects.get(ident, {}):
-            continue
-        # Foreign cell IDs are globally unique, but need not contain group names.
-        # Resolve ancestors independently of the order of cells in the file.
-        name = item['id']
-        seen = set()
-        while parent in page.objects and parent not in seen:
-            seen.add(parent)
-            if not name.startswith(parent + '-'):
-                name = parent + '-' + name
-            parent = page.objects[parent][0]
-        item['id'] = name
+    _qualify_children(page, objects, children)
+
+
+def _qualify_children(page, objects, children):
+    """Name parents first, keeping a page cell 'g-x' distinct from child 'x' of 'g'."""
+    pending = [i for i, (parent, _) in page.objects.items() if parent not in page.objects]
+    while pending:
+        parent = pending.pop()
+        prefix = page.objects[parent][1]['id'] + '-'
+        for ident in children.get(parent, ()):
+            pending.append(ident)
+            if 'scene_id' in objects.get(ident, {}):
+                continue
+            item = page.objects[ident][1]
+            name = item['id']
+            if not name.startswith(prefix):
+                name = prefix + name.removeprefix(parent + '-')
+            while name in page.names and page.names[name] != ident:
+                name += '-child'
+            page.names[name] = ident
+            item['id'] = name
 
 
 def read_diagram(source, page):
