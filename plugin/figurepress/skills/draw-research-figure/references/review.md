@@ -8,6 +8,10 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 检查现有文件时，`render_preview` 会附上保存的预览，`preview_diff` 会在生成对照图后附上该图。二者也支持 `inline_preview:false`。场景缩略图能帮助检查构图，最终换行和手工编辑效果要看对应原生文件的预览。
 
+对比度检查取文字框自身的实色填充，透明框按绘制顺序取中心点下的实色或页面底色。填充路径和闭合多边形按文字中心是否落在轮廓内估算，曲线经分段采样。图片、渐变和局部遮挡仍需看图。用 `render_preview` 的 `grayscale:true` 单独生成灰度 PNG，原文件保持原色，需要 Pillow。
+
+`validate_figure` 和三种场景生成工具接受 `required_text`。例如 `["T ≤ 2","T > 2"]` 会检查两个分支的条件。每个短语在单个标签内区分大小写与运算符，连续空白按一个空格匹配。缺失时 `missing_text` 报告 `expected`。命令行可用 `validate figure.json --required-text "T ≤ 2" "T > 2"`。图中的位置、条件与分支是否对应以及推论是否成立仍需对照原材料。
+
 ## 查找对象
 
 `inspect_pptx` 和 `inspect_drawio` 支持以下可选参数。默认返回所选页的完整对象。首次查找时优先使用关键词或精简列表，只对需要修改的对象读取完整样式。
@@ -30,6 +34,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 | 检查项 | 含义 |
 |---|---|
+| `low_contrast` | 可测文字与实色背景的亮度对比低于 3∶1，报告对比值和两种颜色 |
 | `outside_canvas` | 对象或路径超出页面 |
 | `text_overflow` | 估计文字超出文字框或表格单元格。场景和 PPTX 表格返回从 1 开始的 `row`、`column`，draw.io 返回单元格 ID |
 | `dataset_mismatch` | 同一页显式绑定的类别或数值不一致。核对 `dataset`、`index`、`field` 和 `copies`，PPTX 的 `/xlsx` 表示内嵌工作表 |
@@ -41,7 +46,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 | `detached_endpoint` | 带绑定信息的端点缺少目标或偏离目标 |
 | `misalignment`、`uneven_spacing` | 至少三个相近的同尺寸节点可能未对齐或间距不一致 |
 
-`data_status` 为 `consistent`、`inconsistent` 或 `unverifiable`。`unverified_data` 列出未绑定的数据对象。缺少绑定或数据时，即使问题数为零，也不能据此认定各值一致。
+`data_status` 为 `consistent`、`inconsistent` 或 `unverifiable`。`unverified_data` 列出无法核实的数据对象。原生文件中的折线只保留绘制坐标和所用数据集名称，无法从中核实数值。修订共享数字时对原始 JSON 使用 `edit_scene`。缺少绑定或数据时，即使问题数为零，也不能据此认定各值一致。
 
 `counts` 给出各项总数。`issues` 默认最多返回 30 条，包含对象 ID、修改建议和部分参考参数。`truncated` 表示还有更多结果。`skipped` 列出缺少显式坐标等无法定位的对象。工具不修改文件。
 
@@ -86,12 +91,8 @@ python3 plugin/figurepress/preview.py out/components.drawio --ids n-branches --o
 
 ## 原生文件回写
 
-已有 FigurePress 文件被 PowerPoint 或 draw.io 手动修改后，先调用 `inspect_changes` 比较场景 JSON 和原生文件。确认差异后调用 `sync_scene`，输出新的 JSON 和其他格式。也可以调用 `import_figure` 把一个页面转换成 FigurePress 场景。转换范围以 `issues` 为准，不支持的复杂图表、旋转对象、合并单元格和无法唯一识别的对象不会被猜测。
+在 PowerPoint 或 draw.io 中手动调整 FigurePress 文件后，先用 `inspect_changes` 比较原生文件和场景 JSON，再用 `sync_scene` 写回已确认的改动。匹配依赖对象名称和 draw.io 的 FigurePress 元数据，PPTX 内部数字 ID 变化不影响匹配。
 
-使用新的 `output` 前缀可以保留原始场景文件。对象名称和 draw.io 的 FigurePress 元数据用于稳定匹配，PPTX 内部数字 ID 变化不会影响匹配。
+用 `import_figure` 导入原生页面时，基本图形会保留旋转角度。请检查 `issues` 和 `skipped_objects`，了解旋转的组、合并单元格、复杂图表等内容的导入情况。
 
-## Native writeback
-
-After editing a FigurePress-generated PPTX or draw.io file manually, call `inspect_changes` to compare it with the scene JSON. Review the result, then call `sync_scene` to write supported changes into a new JSON scene and regenerate other formats. `import_figure` can convert a native page into a FigurePress scene. The `issues` field is the conversion boundary. Complex charts, rotated objects, merged cells, and ambiguous objects are reported instead of guessed.
-
-Use a new `output` stem so the original scene remains unchanged. Object names and FigurePress draw.io metadata provide stable matching when native numeric IDs change.
+使用新的 `output` 前缀可以保留原稿。导入时，每页的 JSON 会在该页所选格式全部导出成功后写入。

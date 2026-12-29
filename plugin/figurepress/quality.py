@@ -1,24 +1,23 @@
 """Read-only diagnostics in 96 dpi page units. Heuristics report candidates for review."""
 
 from collections import Counter, defaultdict
-import json
 import math
-from pathlib import Path
 
 from fields import _list, _text, is_guide
 from paper_review import PAPER_CHECKS, review_paper
-from data_bindings import disagreements
-from spatial import BoxIndex, rect as _rect
+from data_bindings import disagreements, imported_plots, plot_notice
+from spatial import BoxIndex, outside_canvas, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
-from render import _line_extrema
+from scene_schema import load_scene
+from readability import check_contrast, check_phrases, required_phrases
 from lanes import Lanes
 from routing import crosses
 from scene import line_points, normalize, port_position
 
 
-DEFAULT_CHECKS = ('edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
+DEFAULT_CHECKS = ('low_contrast', 'edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
                   'edge_crossing', 'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
-CHECKS = DEFAULT_CHECKS + PAPER_CHECKS
+CHECKS = DEFAULT_CHECKS + PAPER_CHECKS + ('missing_text',)
 
 
 def _segments(item):
@@ -148,27 +147,36 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
     if source is not None:
         from document_view import document_view
         return document_view(source, slide=slide, page=page, include_data=include_data)
+    directory = None
     if scene_path is not None:
-        path = Path(scene_path).expanduser().resolve()
-        return normalize(json.loads(path.read_text(encoding='utf-8')), path.parent)
-    return normalize(scene)
+        scene, path = load_scene(scene_path)
+        directory = path.parent
+    view = normalize(scene, directory)
+    if include_data:
+        view['data_unchecked'] = {i: plot_notice(name) for i, name in imported_plots(scene['items'])}
+    return view
 
 
 def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30,
-                    target_width_mm=None):
+                    target_width_mm=None, required_text=None):
     if type(limit) is not int or limit < 1:
         raise ValueError('limit must be a positive integer')
-    defaults = DEFAULT_CHECKS if target_width_mm is None else CHECKS
+    phrases = required_phrases(required_text)
+    defaults = DEFAULT_CHECKS if target_width_mm is None else DEFAULT_CHECKS + PAPER_CHECKS
     enabled = set(defaults) if checks is None else {_text(c, 'check') for c in _list(checks, 'checks')}
     if enabled - set(CHECKS):
         raise ValueError(f'unknown checks: {sorted(enabled - set(CHECKS))}')
     if target_width_mm is None and enabled.intersection(PAPER_CHECKS):
         raise ValueError('paper checks require target_width_mm')
+    if phrases:
+        enabled.add('missing_text')
+    elif 'missing_text' in enabled:
+        raise ValueError('missing_text requires required_text')
     view = _load_view(scene, scene_path, source, slide, page, 'dataset_mismatch' in enabled)
-    return check_view(view, enabled, limit, target_width_mm)
+    return check_view(view, enabled, limit, target_width_mm, phrases)
 
 
-def check_view(view, enabled, limit, target_width_mm=None):
+def check_view(view, enabled, limit, target_width_mm=None, phrases=()):
     """Check a resolved view without repeating layout, routing or asset loading."""
     boxes = {b['id']: b for b in view['items'] if 'w' in b and b['kind'] not in ('group', 'freeform')}
     # Keep all terminal geometry, but let connectors pass through decorative guides.
@@ -181,19 +189,21 @@ def check_view(view, enabled, limit, target_width_mm=None):
             if len(issues) < limit:
                 issues.append(dict(code=code, ids=[o['id'] for o in objects], suggestion=suggestion, **detail))
 
+    if phrases:
+        check_phrases(view['items'], phrases, report)
+    if 'low_contrast' in enabled:
+        check_contrast(view, report)
     # Keep print warnings visible even when many layout issues reach the sample limit.
     paper = review_paper(view, target_width_mm, report) if target_width_mm is not None else None
     measure = enabled & {'missing_font', 'text_overflow', 'overlap', 'edge_crossing'}
     fonts = _fonts() if measure else {}
+    outside = set()
+    if 'outside_canvas' in enabled:
+        # Inline reviews reuse the full list already computed for the export.
+        outside.update(view['outside_canvas'] if 'outside_canvas' in view else outside_canvas(view))
     for obj in view['items']:
-        if 'outside_canvas' in enabled:
-            if obj['kind'] == 'line':
-                points = _line_extrema(obj)
-            else:
-                x, y, u, v = _rect(obj)
-                points = [(x, y), (u, v)]
-            if any(x < -0.01 or y < -0.01 or x > view['width']+0.01 or y > view['height']+0.01 for x, y in points):
-                report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
+        if obj['id'] in outside:
+            report('outside_canvas', [obj], 'Move inside the page or expand the canvas.')
         if measure and (obj.get('text') or obj['kind'] == 'table'):
             check_text(obj, fonts, visible, report)
     glyph_message = None

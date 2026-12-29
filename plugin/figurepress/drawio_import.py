@@ -7,6 +7,7 @@ from urllib.parse import unquote
 import zlib
 
 import drawio_read as drawio
+import vector_path
 from drawio_data import audit_data
 from native_scene import NativePage, line_fields
 from scene import SIDES
@@ -75,14 +76,35 @@ def _edge(obj):
     return {**_style(obj), **fields}
 
 
-def _polygon(obj, cell):
+def read_stencil(obj, cell):
+    style = obj['style']
+    if float(style.get('rotation', 0)) or any(style.get(k) == '1' for k in ('flipH', 'flipV')):
+        raise ValueError('rotated or mirrored custom stencil')
     shape = drawio.style_map(cell.get('style', ''))['shape']
-    raw = zlib.decompress(b64decode(shape[8:-1]), -15)
+    try:
+        raw = zlib.decompress(b64decode(shape[8:-1]), -15)
+    except zlib.error as exc:
+        raise ValueError('invalid stencil') from exc
     stencil = parse_xml(unquote(raw.decode()).encode())
     path = child(stencil, 'foreground', 'path')
+    geo = obj['geometry']
+    if any(float(stencil.get(k, '0')) <= 0 for k in ('w', 'h')):
+        raise ValueError('invalid stencil dimensions')
+    if stencil.get('name') == 'Path' and path is not None:
+        names = {name: code for code, name in vector_path.STENCIL.items()}
+        ops = []
+        for step in path:
+            code = names[tag(step)]
+            count = vector_path.ARITY[code]
+            points = []
+            for index in range(count):
+                suffix = str(index+1) if count > 1 else ''
+                points.append([geo[a] + float(step.attrib[a+suffix])*geo[size]/float(stencil.attrib[size])
+                               for a, size in [('x', 'w'), ('y', 'h')]])
+            ops.append((code, points))
+        return vector_path.native_path(vector_path.serialize(ops), _style(obj))
     if stencil.get('name') != 'Polygon' or path is None or tag(path[-1]) != 'close':
         raise ValueError('unsupported custom stencil')
-    geo = obj['geometry']
     points = [[geo[a] + float(p.get(a))*geo[size]/float(stencil.get(size))
                for a, size in [('x', 'w'), ('y', 'h')]] for p in path[:-1]]
     return dict(kind='polyline', points=points, closed=True, **_style(obj))
@@ -101,7 +123,7 @@ def _item(obj, cell):
         raise ValueError('relative vertex geometry')
     shape = style.get('shape', 'rectangle')
     if shape == 'stencil':
-        return _polygon(obj, cell)
+        return read_stencil(obj, cell)
     result = {**geo, **_style(obj)}
     if float(style.get('rotation', 0)):
         result['rotation'] = float(style['rotation']) % 360
@@ -115,6 +137,8 @@ def _item(obj, cell):
         shape = 'text'
     if shape == 'rectangle' and style.get('rounded') == '1':
         shape = 'roundRect'
+        if style.get('absoluteArcSize') == '1' and 'arcSize' in style:
+            result['radius'] = max(0, min(float(style['arcSize']), geo['w'], geo['h'])) / 2
     kinds = {'rectangle': 'rect', 'roundRect': 'roundRect', 'ellipse': 'ellipse', 'rhombus': 'diamond', 'text': 'text'}
     if shape not in kinds:
         raise ValueError(f'unsupported shape {shape}')

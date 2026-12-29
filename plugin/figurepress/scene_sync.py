@@ -2,18 +2,20 @@
 
 from copy import deepcopy
 from pathlib import Path
-import json
 import math
 
+from groups import translate
 from native_scene import read_native
-from scene_edit import apply_revision
+from plots import derived_fields, plot_sources
+from vector_path import commands
+from scene_edit import apply_revision, output_stem, write_revision
 from scene import normalize
 from scene_schema import load_scene, migrate_scene
 
 
 # Only coordinates and display sizes can be rounded by the native file format.
 GEOMETRY = {'x', 'y', 'w', 'h', 'rotation', 'x1', 'y1', 'x2', 'y2', 'points', 'via', 'control',
-            'strokeWidth', 'fontSize'}
+            'strokeWidth', 'fontSize', 'radius', 'd'}
 TEXT_STYLE = {'fontFamily', 'fontSize', 'textColor', 'bold', 'italic', 'align'}
 SIZE_INPUTS = {'w', 'h', 'text', 'runs', 'data', 'fontSize', 'fontFamily', 'bold', 'italic'}
 EDITABLE = GEOMETRY | TEXT_STYLE | {
@@ -41,6 +43,8 @@ def _canonical_runs(value):
 
 def _same(field, a, b):
     if field in GEOMETRY:
+        if field == 'd' and a and b:
+            return _same('points', commands(a), commands(b))
         if isinstance(a, (int, float)) and isinstance(b, (int, float)):
             return math.isclose(a, b, rel_tol=0, abs_tol=.01)
         if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):
@@ -129,6 +133,46 @@ def _scene_changes(before, after, base_data, new_data, side):
     return changes, issues
 
 
+def _plot_moves(before, after, raw, changes, issues=None):
+    """Fold a native group translation into one source edit without freezing its samples."""
+    plots = dict(plot_sources(raw['items']))
+    if not plots or not changes:
+        return
+    members = {name: [] for name in plots}
+    for ident, item in before.items():
+        parents = item.get('groups')
+        if parents and parents[-1] in plots:
+            members[parents[-1]].append(ident)
+    for name, ids in members.items():
+        axis = name + '-x-axis'
+        if (plots[name] is not None and axis in before
+                and {'x1', 'y1'} <= after.get(axis, {}).keys()):
+            dx, dy = (after[axis][k]-before[axis][k] for k in ('x1', 'y1'))
+            move = {k: v for k, v in [('dx', dx), ('dy', dy)] if not _same('x', v, 0)}
+            if move and all(i in after and _translated(before[i], after[i], dx, dy) for i in ids):
+                changes[name] = move
+                for ident in ids:
+                    fields = changes.get(ident)
+                    if fields:
+                        for field in fields.keys() & _POSITION:
+                            del fields[field]
+                        if not fields:
+                            del changes[ident]
+        if issues is not None:
+            for ident in ids:
+                locked = derived_fields(ident[len(name)+1:])
+                if locked.intersection(changes.get(ident, {})):
+                    issues.append(dict(id=ident, reason='Edit data, ticks or placement in the linePlot source.'))
+
+
+_POSITION = {'x', 'y', 'x1', 'x2', 'y1', 'y2', 'via', 'points'}
+
+
+def _translated(previous, current, dx, dy):
+    expected = translate(previous, '', dx, dy)
+    return all(_same(k, expected.get(k), current.get(k)) for k in _POSITION)
+
+
 def _native_changes(base, raw, native):
     imported, issues = read_native(native, datasets=raw.get('datasets', {}), partial=True)
     if imported is None:
@@ -136,6 +180,7 @@ def _native_changes(base, raw, native):
     after = _snapshot(imported)
     changes, structural = _scene_changes(base, after, raw.get('datasets', {}),
                                          imported.get('datasets', {}), 'native document')
+    _plot_moves(base, after, raw, changes, issues)
     return changes, issues + structural, len(after)
 
 
@@ -234,6 +279,7 @@ def merge_scene(base, current, native, output, formats=None):
     now = _snapshot(current_raw, current_path.parent)
     base_data = base_raw.get('datasets', {})
     local, current_issues = _scene_changes(before, now, base_data, current_raw.get('datasets', {}), 'current JSON')
+    _plot_moves(before, now, base_raw, local)
     incoming, native_issues, _ = _native_changes(before, base_raw, native)
     issues = current_issues + native_issues
     if not issues:
@@ -252,7 +298,8 @@ def merge_scene(base, current, native, output, formats=None):
             elif field not in existing:
                 patch[field] = value
             elif not _same(field, existing[field], value):
-                conflicts.append(dict(id=ident, field=field, base=before[ident].get(field),
+                base_value = 0 if field in ('dx', 'dy') else before[ident].get(field)
+                conflicts.append(dict(id=ident, field=field, base=base_value,
                                       current=existing[field], native=value))
         if len(patch) > 1:
             changes.append(patch)
@@ -276,11 +323,8 @@ def sync_scene(source, native, output, formats=None):
 
 def write_imported_scene(source, output, formats=None, *, slide=1, page=None, all_pages=False):
     """Persist one native page, or every page as numbered scene files."""
-    from render import render_figure
     source = Path(source).expanduser().resolve()
-    stem = Path(output).expanduser().resolve()
-    if stem.suffix.lower() == '.json':
-        stem = stem.with_suffix('')
+    stem = output_stem(output)
     if all_pages:
         from native_scene import native_page_names
         page_names = native_page_names(source)
@@ -297,14 +341,9 @@ def write_imported_scene(source, output, formats=None, *, slide=1, page=None, al
     if scene is None:
         return {'source': str(source), 'files': {}, 'issues': issues,
                 'imported_objects': 0, 'skipped_objects': skipped}
-    target = Path(str(stem)+'.json')
-    target.parent.mkdir(parents=True, exist_ok=True)
-    scene = migrate_scene(scene)
-    target.write_text(json.dumps(scene, ensure_ascii=False, indent=2)+'\n', encoding='utf-8')
-    result = render_figure(scene, stem, formats, target.parent)
-    result['files']['json'] = str(target)
+    result = write_revision(migrate_scene(scene), stem, formats)
     result['source'] = str(source)
     result['issues'] = issues
-    result['imported_objects'] = result.get('objects', len(scene.get('items', [])))
+    result['imported_objects'] = result['objects']
     result['skipped_objects'] = skipped
     return result

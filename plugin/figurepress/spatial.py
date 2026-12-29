@@ -1,13 +1,43 @@
-"""Page-space broad phase for overlap and connector checks, in document order."""
+"""Page bounds and spatial indexing for rendering and layout checks."""
 
 from bisect import bisect_left, bisect_right
 
 from groups import bounds
+from vector_path import visible_bounds
 
 
 def rect(obj, inset=0):
     x, y, w, h = bounds(obj)
     return x+inset, y+inset, x+w-inset, y+h-inset
+
+
+def _quadratic_span(start, control, end):
+    """Find the visible extent along one axis, excluding the control handle."""
+    low, high = sorted((start, end))
+    denominator = start - 2*control + end
+    if denominator:
+        t = (start - control) / denominator
+        if 0 < t < 1:
+            point = (1-t)**2 * start + 2*t*(1-t) * control + t*t * end
+            low, high = min(low, point), max(high, point)
+    return low, high
+
+
+def outside_canvas(view):
+    """Return IDs in drawing order, allowing native formats 0.01 px of rounding."""
+    outside = []
+    for item in view['items']:
+        if item['kind'] == 'path':
+            left, top, right, bottom = visible_bounds(item['d'])
+        elif item['kind'] == 'line' and 'control' in item:
+            cx, cy = item['control']
+            left, right = _quadratic_span(item['x1'], cx, item['x2'])
+            top, bottom = _quadratic_span(item['y1'], cy, item['y2'])
+        else:
+            left, top, right, bottom = rect(item)
+        if left < -0.01 or top < -0.01 or right > view['width'] + 0.01 or bottom > view['height'] + 0.01:
+            outside.append(item['id'])
+    return outside
 
 
 class BoxIndex:

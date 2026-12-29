@@ -7,6 +7,7 @@ from urllib.parse import quote
 from zlib import compressobj
 
 
+import vector_path
 from fields import SCRIPT_SCALE
 from groups import tree
 from scene import SIDES, line_points, port_factors
@@ -156,16 +157,25 @@ def _mx_edge(item, cell_id, parent):
             f'<mxGeometry relative="1" as="geometry">{geometry}</mxGeometry></mxCell>')
 
 
-def _mx_polygon(item, cell_id, parent):
-    points = item["points"]
+def _mx_stencil(item, cell_id, parent):
+    custom = item['kind'] == 'path'
+    points = vector_path.vertices(item['d']) if custom else item["points"]
     x, y, w, h = _bounds(points)
     path = []
-    for i, (px, py) in enumerate(points):
-        op = "move" if i == 0 else "line"
-        path.append(f'<{op} x="{_num((px - x) / w * 100)}" y="{_num((py - y) / h * 100)}"/>')
+    if custom:
+        operations = vector_path.commands(item['d'])
+    else:
+        operations = [('M' if i == 0 else 'L', [p]) for i, p in enumerate(points)] + [('Z', [])]
+    for op, pairs in operations:
+        attrs = []
+        for i, (px, py) in enumerate(pairs, 1):
+            suffix = str(i) if len(pairs) > 1 else ''
+            attrs.append(f'x{suffix}="{_num((px-x)/w*100)}" y{suffix}="{_num((py-y)/h*100)}"')
+        path.append(f'<{vector_path.STENCIL[op]} {" ".join(attrs)}/>')
     # Editable custom draw.io shapes store their small stencil as deflated URI-encoded XML.
-    xml = '<shape name="Polygon" w="100" h="100" aspect="variable" strokewidth="inherit"><foreground><path>'
-    xml += "".join(path) + '<close/></path><fillstroke/></foreground></shape>'
+    name = 'Path' if custom else 'Polygon'
+    xml = f'<shape name="{name}" w="100" h="100" aspect="variable" strokewidth="inherit"><foreground><path>'
+    xml += "".join(path) + '</path><fillstroke/></foreground></shape>'
     compressor = compressobj(wbits=-15)
     stencil = b64encode(compressor.compress(quote(xml, safe="").encode()) + compressor.flush()).decode("ascii")
     return _mx_vertex(cell_id, parent, f'shape=stencil({stencil});{_mx_paint(item)}{_mx_meta(item)}', (x, y, w, h))
@@ -177,6 +187,8 @@ def _mx_meta(item):
         style = 'fpId=' + quote(item['id'], safe='') + ';'
     if item['kind'] == 'polyline':
         style += 'fpKind=polyline;'
+    if item.get('plotDataset'):
+        style += 'fpPlotDataset=' + quote(item['plotDataset'], safe='') + ';'
     if item.get('bus'):
         style += 'fpBus=' + quote(item['bus'], safe='') + ';'
     if item.get('stack'):
@@ -190,8 +202,8 @@ def _mx_meta(item):
 
 def _mx_item(item, cell_id, parent):
     kind = item["kind"]
-    if kind == "polyline" and item["closed"]:
-        return _mx_polygon(item, cell_id, parent)
+    if kind == 'path' or (kind == "polyline" and item["closed"]):
+        return _mx_stencil(item, cell_id, parent)
     if kind in ("line", "polyline"):
         return _mx_edge(item, cell_id, parent)
     if kind == "image":
@@ -202,6 +214,9 @@ def _mx_item(item, cell_id, parent):
     else:
         shapes = {"rect": "shape=rectangle;", "text": "text;", "roundRect": "shape=rectangle;rounded=1;arcSize=15;",
                   "ellipse": "shape=ellipse;", "diamond": "shape=rhombus;"}
+        if 'radius' in item:
+            arc = _num(2 * item['radius'])
+            shapes['roundRect'] = f'shape=rectangle;rounded=1;absoluteArcSize=1;arcSize={arc};'
         style = shapes[kind] + _mx_paint(item) + _mx_type(item)
     return _mx_vertex(cell_id, parent, style + _mx_meta(item), _box(item), _mx_label(item))
 
@@ -281,6 +296,8 @@ def _svg_item(item):
         dash = _num(3 * item['strokeWidth'])
         stroke += f' stroke-dasharray="{dash} {dash}"'
     fill = item["fill"]
+    if kind == 'path':
+        return f'<path d="{item["d"]}" {stroke} fill="{fill}"/>'
     if kind in ("line", "polyline"):
         marker = f' marker-end="url(#a-{color[1:]})"' if item["arrow"] and color != "none" else ""
         if 'control' in item:
@@ -313,7 +330,7 @@ def _svg_item(item):
     elif kind == "text" and fill == color == "none":
         shape = ""
     else:
-        radius = f' rx="{_num(min(w, h) * 0.15)}"' if kind == "roundRect" else ""
+        radius = f' rx="{_num(item.get("radius", min(w, h)*0.15))}"' if kind == "roundRect" else ""
         shape = f'<rect {box}{radius} {paint}/>'
     return shape + _svg_text(item)
 

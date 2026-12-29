@@ -8,7 +8,8 @@ from pptx_charts import chart_data, part_target
 from pptx_format import paint_style, read_text
 import pptx_read as pptx
 from pptx_routes import binding, read_path
-from xml_text import child
+from xml_text import child, tag
+import vector_path
 
 
 def _table(el, obj):
@@ -39,6 +40,26 @@ def _chart(deck, part, el, obj):
     return dict(kind='chart', **data)
 
 
+def vector_drawing(el, box):
+    paths = child(el, 'spPr', 'custGeom', 'pathLst')
+    if paths is None or len(paths) != 1 or box.get('rotation'):
+        raise ValueError('expected a single unrotated numeric path')
+    path = paths[0]
+    width, height = float(path.attrib['w']), float(path.attrib['h'])
+    if width <= 0 or height <= 0:
+        raise ValueError('invalid path extent')
+    codes = {name: op for op, name in vector_path.DRAWINGML.items()}
+    ops = []
+    for step in path:
+        op = codes[tag(step)]
+        if len(step) != vector_path.ARITY[op]:
+            raise ValueError('invalid vertex count')
+        points = [(box['x'] + float(pt.attrib['x'])*box['w']/width,
+                   box['y'] + float(pt.attrib['y'])*box['h']/height) for pt in step]
+        ops.append((op, points))
+    return vector_path.serialize(ops)
+
+
 def _path(el, obj, shapes):
     style = obj['style']
     geo = obj['geometry']
@@ -49,8 +70,10 @@ def _path(el, obj, shapes):
         path = {k+'Point': list(v) for k, v in ends.items()}
     else:
         path = read_path(el, geo, include_polygons=True)
-        if not path:
-            raise ValueError('unsupported custom path')
+        if obj.get('scene_kind') == 'path' or not path:
+            if style.get('arrow') or obj.get('label'):
+                raise ValueError('unsupported custom path with arrowhead or label')
+            return vector_path.native_path(vector_drawing(el, geo), style)
         if 'points' in path:
             return dict(kind='polyline', **style, **path)
     meta = binding(el)
@@ -104,6 +127,11 @@ def _item(deck, part, shapes, obj):
         return dict(box, kind=kind, src=f'data:image/{mime};base64,'+b64encode(data).decode(), **obj['style'])
     if kind not in ('text', 'rect', 'roundRect', 'ellipse', 'diamond'):
         raise ValueError(f'unsupported shape {kind}')
+    if kind == 'roundRect':
+        adjust = child(el, 'spPr', 'prstGeom', 'avLst', 'gd')
+        if adjust is not None and adjust.get('name') == 'adj' and adjust.get('fmla', '').startswith('val '):
+            fraction = float(adjust.get('fmla')[4:]) / 100000
+            box['radius'] = min(box['w'], box['h']) * max(0, min(fraction, 0.5))
     label = {'runs': obj['runs']} if 'runs' in obj else {'text': obj.get('label', '')}
     return dict(box, kind=kind, **label, **obj['style'])
 

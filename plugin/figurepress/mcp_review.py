@@ -6,11 +6,12 @@ from fields import _size
 from paper_review import PAPER_CHECKS
 from png_export import png_from_svg
 from quality import check_view
+from readability import required_phrases
 from vector_export import svg_bytes
 
 
 THUMBNAIL_EDGE = 1120
-LAYOUT_CHECKS = {'text_overflow', 'overlap', 'edge_crossing', 'edge_overlap', 'outside_canvas'}
+LAYOUT_CHECKS = {'low_contrast', 'text_overflow', 'overlap', 'edge_crossing', 'edge_overlap', 'outside_canvas'}
 
 
 def image_block(png):
@@ -30,14 +31,17 @@ def _thumbnail(scene, svg, png):
 class SceneReview:
     """Review one render in memory. Keep binary content out of the JSON text result."""
 
-    def __init__(self, inline_preview, target_width_mm):
+    def __init__(self, inline_preview, target_width_mm, required_text=None):
+        self.phrases = required_phrases(required_text)
         self.inline_preview = inline_preview
         self.width_mm = _size(target_width_mm, 'target_width_mm') if target_width_mm is not None else None
         self.png = None
 
     def inspect(self, scene, svg, png):
         checks = LAYOUT_CHECKS if self.width_mm is None else LAYOUT_CHECKS.union(PAPER_CHECKS)
-        report = check_view(scene, checks, limit=4, target_width_mm=self.width_mm)
+        if self.phrases:
+            checks = checks.union({'missing_text'})
+        report = check_view(scene, checks, limit=4, target_width_mm=self.width_mm, phrases=self.phrases)
         if self.inline_preview:
             try:
                 self.png = _thumbnail(scene, svg, png)

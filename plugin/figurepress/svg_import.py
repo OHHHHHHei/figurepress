@@ -7,6 +7,7 @@ import unicodedata
 import xml.etree.ElementTree as ET
 
 from fields import SCRIPT_SCALE
+import vector_path
 from scene import attach_ports, rotate_point
 
 
@@ -244,14 +245,18 @@ def _diamond(points):
     return None
 
 
-def _quadratic(el, scale, dx, dy):
-    pair = rf'({NUMBER})[\s,]+({NUMBER})'
-    match = re.fullmatch(rf'\s*M\s*{pair}\s*Q\s*{pair}[\s,]+{pair}\s*', el.get('d', ''))
-    if not match:
-        raise _problem('Unsupported SVG path. Use a single absolute M … Q … curve')
-    x1, y1, cx, cy, x2, y2 = map(_length, match.groups())
-    return dict(kind='line', x1=x1*scale+dx, y1=y1*scale+dy, x2=x2*scale+dx, y2=y2*scale+dy,
-                control=[cx*scale+dx, cy*scale+dy])
+def _path(el, scale, dx, dy, fill):
+    data = vector_path.transform(el.get('d', ''), dx, dy, scale)
+    steps = vector_path.commands(data)
+    if fill != 'none' and not vector_path.closed(steps):
+        raise _problem('Close a filled SVG path with Z')
+    if len(steps) == 2 and steps[1][0] == 'Q':
+        x1, y1 = steps[0][1][0]
+        (cx, cy), (x2, y2) = steps[1][1]
+        return dict(kind='line', x1=x1, y1=y1, x2=x2, y2=y2, control=[cx, cy])
+    if el.get('marker-end'):
+        raise _problem('Use a line for an SVG path with an arrowhead')
+    return dict(kind='path', d=data)
 
 
 def _restore_group(el, parts, scale):
@@ -283,6 +288,11 @@ def _restore_group(el, parts, scale):
         item.update(kind='line', x1=points[0][0], y1=points[0][1], x2=points[-1][0], y2=points[-1][1])
         if len(points) > 2:
             item['via'] = points[1:-1]
+    if kind == 'path' and 'control' in item:
+        item['d'] = vector_path.serialize([('M', [(item.pop('x1'), item.pop('y1'))]),
+                                           ('Q', [item.pop('control'), (item.pop('x2'), item.pop('y2'))])])
+        item['kind'] = 'path'
+        item.pop('arrow', None)
     if item['kind'] == 'line':
         if el.get('data-bus'):
             item['bus'] = el.get('data-bus')
@@ -312,6 +322,10 @@ def _rotate(item, angle, cx, cy):
     def point(x, y):
         return list(rotate_point(x, y, angle, cx, cy))
 
+    if item['kind'] == 'path':
+        item['d'] = vector_path.serialize((op, [point(*p) for p in pairs])
+                                          for op, pairs in vector_path.commands(item['d']))
+        return
     if 'w' in item:
         hw, hh = item['w']/2, item['h']/2
         x, y = point(item['x'] + hw, item['y'] + hh)
@@ -434,19 +448,20 @@ def scene_from_svg(path) -> dict:
             w, h, rx, ry = length('width'), length('height'), length('rx'), length('ry')
             rounded = bool((rx or ry) and not ('rx' in el.attrib and rx == 0) and not ('ry' in el.attrib and ry == 0))
             item = dict(kind='roundRect' if rounded else 'rect', x=length('x')+dx, y=length('y')+dy, w=w, h=h)
+            if rounded:
+                item['radius'] = min(rx or ry, w/2, h/2)
         elif tag in ('ellipse', 'circle'):
             rx = length('r' if tag == 'circle' else 'rx')
             ry = length('r' if tag == 'circle' else 'ry')
             item = dict(kind='ellipse', x=length('cx')+dx-rx, y=length('cy')+dy-ry, w=rx*2, h=ry*2)
         elif tag in ('line', 'path'):
             if tag == 'path':
-                item = _quadratic(el, scale, dx, dy)
-                if paint['fill'] != 'none':
-                    raise _problem('A quadratic path must have fill="none"')
+                item = _path(el, scale, dx, dy, paint['fill'])
             else:
                 item = dict(kind='line', x1=length('x1')+dx, y1=length('y1')+dy,
                             x2=length('x2')+dx, y2=length('y2')+dy)
-            item['arrow'] = _arrow(el.get('marker-end', ''), markers, stroke)
+            if item['kind'] == 'line':
+                item['arrow'] = _arrow(el.get('marker-end', ''), markers, stroke)
         else:
             values = _numbers(el.get('points', ''))
             if len(values) < (6 if tag == 'polygon' else 4) or len(values) % 2:

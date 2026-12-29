@@ -6,11 +6,13 @@ FigurePress is a scientific illustration plugin for Codex, Antigravity, and Clau
 
 The skill starts with what the reader should be able to see or decide. Its [48 design examples](plugin/figurepress/skills/draw-research-figure/references/design.md) cover comparison, paths, correspondence, scale, time, space, evidence and quantities. The [visual guide](plugin/figurepress/skills/draw-research-figure/references/visual.md) explains how to combine line styles, labels and color. You can pick recurring pairs or complete palettes by category count from a [study of 5,813 paper figures](bench/palettes/README.md). The [edge filtering example](examples/edge-filter.json) keeps nodes in place and marks removed edges with dashes and a single accent color. Existing scenes keep their defaults.
 
-For more references, [search two GitHub collections](plugin/figurepress/skills/draw-research-figure/references/galleries.md) by figure type, layout, visual style or aspect ratio. The first search downloads the selected public index. Queries run locally. Drawing and the built-in examples work offline.
+For more references, [search two GitHub collections](plugin/figurepress/skills/draw-research-figure/references/galleries.md) by figure type, layout, visual style or aspect ratio. The first search downloads the selected public index. Queries run locally. On request, the model can compare up to three reference thumbnails. Drawing and the built-in examples work offline.
 
-When a model renders or edits a scene through MCP, it can see a preview and layout warnings in the same response. Supply the final column width to check print legibility and panel coverage. Previews require resvg and an image-capable client.
+When a model renders or edits a scene through MCP, it can see a preview and layout warnings in the same response. Supply the final column width to check print legibility and panel coverage. The plugin flags low-contrast text and can check the exact wording of supplied conditions. Scene previews require resvg and an image-capable client.
 
 FigurePress can arrange modules in rows and columns, expand nodes to fit labels, size the canvas, route around obstacles and preserve native groups. The [dilated convolution example](examples/dilation.json) shows how sample spacing changes coverage while keeping the sample count and grid scale fixed.
+
+Use filled Bézier contours, connector annotations and wrapped labels to explain a mechanism. The [moving average example](examples/moving-average.json) pairs one calculation with a complete plot. Editing the scene data redraws the traces and interval bands on shared axes. The exported curves, legends and axes remain individually editable. Revise datasets used in line plots through the original scene JSON to keep the curves and linked labels in sync.
 
 Use one dataset for a table, a column chart, and text labels. Editing a linked value with FigurePress updates the other copies on that page, including the embedded Excel data in a PPTX slide. Quality checks flag inconsistent values and locate overflowing table cells. See the [rainfall scene](examples/rainfall.json).
 
@@ -20,7 +22,7 @@ Keep the JSON scene to edit labels, positions and shared data by ID and regenera
 
 Creation and editing run without desktop applications. Native previews and print-layout PDF exports use draw.io Desktop for diagrams and LibreOffice for slides.
 
-[Research components](examples/components.json) · [Rainfall example](examples/rainfall.drawio) · [Vector PDF](output/pdf/rainfall.pdf)
+[Research components](examples/components.json) · [Rainfall example](examples/rainfall.json) · [draw.io](examples/rainfall.drawio) · [PowerPoint](examples/rainfall.pptx) · [Vector PDF](output/pdf/rainfall.pdf)
 
 ## Usage
 
@@ -61,7 +63,7 @@ python3 scripts/package_plugins.py --install
 
 Run `python3 scripts/package_plugins.py --doctor` to check plugin versions, drawing skills, MCP tools and the Python interpreter configured for each client. It reports missing scene PNG or PDF support in fresh processes and exits with a nonzero status. Call `figurepress_status` to check the current connection.
 
-[Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [Benchmarks (Chinese)](bench/RESULTS.md)
+[Search, quality checks and previews (Chinese)](plugin/figurepress/skills/draw-research-figure/references/review.md) · [Scene format (Chinese)](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG import](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [PowerPoint editing (Chinese)](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [draw.io editing](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [v0.1.0 benchmarks (Chinese)](bench/RESULTS.md)
 
 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) served as a feature reference. FigurePress implements drawing and export independently.
 

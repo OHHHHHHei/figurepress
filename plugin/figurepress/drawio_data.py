@@ -5,12 +5,14 @@ import json
 import re
 from urllib.parse import unquote
 
-from data_bindings import count_errors, disagreements, key, parse_binding, updates_for
+from data_bindings import check_plot_updates, count_errors, disagreements, key, parse_binding, plot_notice, updates_for
 from vector_export import chart_parts
 
 
 def metadata(style):
     result = {}
+    if 'fpPlotDataset' in style:
+        result['plot_dataset'] = unquote(style['fpPlotDataset'])
     if 'fpBus' in style:
         result['bus'] = unquote(style['fpBus'])
     if 'fpStack' in style:
@@ -66,18 +68,19 @@ def _layout(group, parts, updates):
 
 
 def linked_edits(objects, changes):
-    links = {obj['id']: obj['binding'] for obj in objects}
+    links = {obj['id']: obj['binding'] for obj in objects if 'binding' in obj}
     updates = updates_for(changes, links)
     if not updates:
         return
+    check_plot_updates(updates, (o['plot_dataset'] for o in objects if 'plot_dataset' in o))
     for entry, ident, label in linked_entries(objects):
         if entry in updates and updates[entry] != label:
             yield dict(id=ident, label=updates[entry])
     groups, parts = {}, defaultdict(dict)
     changed = {entry[0] for entry in updates}
     for obj in objects:
-        link = obj['binding']
-        if link['dataset'] not in changed:
+        link = obj.get('binding', {})
+        if link.get('dataset') not in changed:
             continue
         if 'part' in link:
             parts[obj['parent']][link['part']] = obj
@@ -124,6 +127,8 @@ def audit_data(objects):
     links = {i: o['binding'] for i, o in objects.items() if 'binding' in o and 'part' not in o['binding']}
     errors = count_errors(links)
     for obj in objects.values():
+        if 'plot_dataset' in obj:
+            unchecked[obj['id']] = plot_notice(obj['plot_dataset'])
         link = obj.get('binding', {})
         if 'part' in link:
             members = parts[obj['parent']]

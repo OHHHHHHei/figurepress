@@ -5,16 +5,23 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from data_bindings import datasets, updates_for
+from data_bindings import check_plot_updates, datasets, imported_plots, updates_for
 from fields import _list, _number, _text
 from layout import expand, root_items
 from composition import Sizing
+from plots import plot_sources
 from render import render_figure
 from scene_schema import load_scene
+from scene import normalize
 from themes import scene_theme
+from vector_path import transform
 
 
 def _patch(item, fields, original):
+    if original['kind'] == 'path' and ('dx' in fields or 'dy' in fields):
+        data = fields.get('d', item.get('d', original['d']))
+        dx, dy = (_number(fields.pop(axis, 0), axis) for axis in ('dx', 'dy'))
+        fields['d'] = transform(data, dx, dy)
     for axis in 'xy':
         delta = 'd'+axis
         if original['kind'] == 'repeat':
@@ -44,13 +51,20 @@ def _patch(item, fields, original):
             item[name] = value
 
 
-def _expanded_items(scene, sources):
+def _expanded_items(scene, sources, origin, changes):
     theme = scene_theme(scene)
     sizing = Sizing(scene.get('defaults', {}), scene.get('overrides', {}), sources)
-    return {obj['id']: obj for raw in scene['items'] for _, obj in expand(raw, theme, sizing)}
+    items = {obj['id']: obj for raw in scene['items'] for _, obj in expand(raw, theme, sizing)}
+    # Only a direct annotation edit needs final, post-routing coordinates.
+    labels = {key+'-label' for key, item in items.items() if item['kind'] == 'line' and 'label' in item}
+    if labels and any(isinstance(c, dict) and c.get('id') in labels for c in changes):
+        for item in normalize(scene, origin)['items']:
+            if item['id'] in labels:
+                items[item['id']] = item
+    return items
 
 
-def _apply(scene, changes):
+def _apply(scene, changes, origin):
     if not isinstance(scene, dict):
         raise ValueError('source must be a JSON scene object')
     items = root_items(scene)
@@ -59,7 +73,8 @@ def _apply(scene, changes):
         raise ValueError('each scene object requires an id')
     roots = {obj['id']: obj for obj in items}
     sources = datasets(scene.get('datasets', {}))
-    expanded = _expanded_items(scene, sources)
+    expanded = _expanded_items(scene, sources, origin, changes)
+    roots.update((name, item) for name, item in plot_sources(items) if item is not None)
     updated, writes, links = {}, [], {}
     moves = []
     layout_changed = False
@@ -67,6 +82,16 @@ def _apply(scene, changes):
         if not isinstance(change, dict):
             raise ValueError('each change must be an object')
         fields = change.copy()
+        if 'id' not in fields and 'dataset' in fields:
+            name = _text(fields.pop('dataset'), 'dataset')
+            if name not in sources or fields.keys() != {'data'}:
+                raise ValueError('a dataset edit needs an existing dataset and data')
+            # Keep source writes distinct from object IDs, but check both for conflicts together.
+            key = ('dataset', name)
+            links[key] = dict(dataset=name, role='series', count=len(sources[name]))
+            writes.append(dict(id=key, data=fields['data']))
+            updated[name] = None
+            continue
         ident = _text(fields.pop('id', None), 'id')
         if not fields or 'kind' in fields:
             raise ValueError('supply editable fields and keep the original kind')
@@ -89,12 +114,15 @@ def _apply(scene, changes):
         if fields:
             _patch(target, fields, original)
             layout_changed = True
-    for (name, index, field), text in updates_for(writes, links).items():
+    updates = updates_for(writes, links)
+    if updates:
+        check_plot_updates(updates, (name for _, name in imported_plots(items)))
+    for (name, index, field), text in updates.items():
         scene['datasets'][name][field+'s'][index-1] = text if field == 'label' else json.loads(text)
     # A resized sibling or longer label moves the layout origin of a generated child.
     # Resolve absolute coordinates against the new geometry, in the original edit order.
     if moves and (layout_changed or writes):
-        expanded = _expanded_items(scene, datasets(scene.get('datasets', {})))
+        expanded = _expanded_items(scene, datasets(scene.get('datasets', {})), origin, changes)
     for ident, position in moves:
         if ident not in expanded:
             raise ValueError(f'unknown scene ID {ident!r} after layout')
@@ -118,22 +146,28 @@ def edit_scene(source, output, changes, formats=None, *, review=None):
     return apply_revision(scene, source.parent, output, _list(changes, 'changes'), formats, review=review)
 
 
+def output_stem(output):
+    """Accept either a JSON filename or the prefix shared by all outputs."""
+    stem = Path(output).expanduser().resolve()
+    return stem.with_suffix('') if stem.suffix.lower() == '.json' else stem
+
+
 def apply_revision(scene, origin, output, changes, formats, *, review=None):
     """Apply a diff to a loaded scene. An empty sync still produces the requested files."""
-    stem = Path(output).expanduser().resolve()
-    if stem.suffix.lower() == '.json':
-        stem = stem.with_suffix('')
-    updated = _apply(scene, changes) if changes else []
-    return write_revision(scene, origin, stem, formats, updated, review=review)
-
-
-def write_revision(scene, origin, stem, formats, updated, *, review=None):
-    """Save a revision alongside its exports, keeping relative assets usable."""
-    target = Path(str(stem)+'.json')
-    if origin != target.parent:
-        _rebase(scene, origin, target.parent)
+    stem = output_stem(output)
+    updated = _apply(scene, changes, origin) if changes else []
+    if origin != stem.parent:
+        _rebase(scene, origin, stem.parent)
         for patch in scene.get('overrides', {}).values():
-            _rebase(patch, origin, target.parent)
+            _rebase(patch, origin, stem.parent)
+    result = write_revision(scene, stem, formats, review=review)
+    result['updated'] = updated
+    return result
+
+
+def write_revision(scene, stem, formats, *, review=None):
+    """Replace the scene JSON only after all requested exports succeed."""
+    target = Path(str(stem)+'.json')
     target.parent.mkdir(parents=True, exist_ok=True)
     with TemporaryDirectory(dir=target.parent, prefix='.figurepress-') as folder:
         staged = Path(folder)/target.name
@@ -141,5 +175,4 @@ def write_revision(scene, origin, stem, formats, updated, *, review=None):
         result = render_figure(scene, stem, formats, target.parent, review=review)
         staged.replace(target)
     result['files']['json'] = str(target)
-    result['updated'] = updated
     return result

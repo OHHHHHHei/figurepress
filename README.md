@@ -6,11 +6,13 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 画新图时，插件先判断读者需要看出什么，再决定如何组织证据。[48 个设计案例](plugin/figurepress/skills/draw-research-figure/references/design.md)按对照、路径、对应、尺度、时间、空间、证据和数量分组。[视觉与配色](plugin/figurepress/skills/draw-research-figure/references/visual.md)说明怎样用线型、文字和颜色表达差异。可以按类别数，从 [5,813 张论文图的统计](bench/palettes/README.md)中挑选常用色对或整套填色。例如[边筛选示例](examples/edge-filter.json)固定节点位置，用虚线和一种强调色标出被移除的边。旧场景沿用原来的默认样式。
 
-需要更多参考时，可以按图型、布局、视觉风格或宽高比[检索两个 GitHub 图库](plugin/figurepress/skills/draw-research-figure/references/galleries.md)。首次检索下载所选公开索引，关键词只在本机匹配。绘图和查阅内置案例可以离线完成。
+需要更多参考时，可以按图型、布局、视觉风格或宽高比[检索两个 GitHub 图库](plugin/figurepress/skills/draw-research-figure/references/galleries.md)。首次检索下载所选公开索引，关键词只在本机匹配。模型按需查看最多三张参考缩略图，比较构图。绘图和查阅内置案例可以离线完成。
 
-模型通过 MCP 生成或修改场景时，可以在同一次回复里看到预览和排版提示。给出最终栏宽后，插件还会估算印刷字号，标出过小的字和过重的底色。预览需要 resvg 和支持图片的客户端。
+模型通过 MCP 生成或修改场景时，可以在同一次回复里看到预览和排版提示。给出最终栏宽后，插件还会估算印刷字号，标出过小的字和过重的底色。插件会提示低对比度文字，还能逐字核对指定条件。场景预览需要 resvg 和支持图片的客户端。
 
 插件可以按内容排列各行各列，为长标签扩大节点，自动调整画布、绕开障碍并保留原生分组。[空洞卷积示例](examples/dilation.json)固定采样点数量和网格尺度，展示采样间距如何改变覆盖范围。
+
+画具体对象时，可以用可填充的贝塞尔曲线勾出轮廓，给连接线加注释，让长标签自动换行。[滑动平均示例](examples/moving-average.json)把一次计算和完整曲线并排放置。修改场景中的数据后，折线和区间带会按同一坐标系重绘，导出的线条、图例和坐标轴可以逐个编辑。折线图的数据修订请使用原始场景 JSON，避免单独改动同页数字后曲线仍停留在旧位置。
 
 一组数据可以同时用于表格、柱状图和文字标签。用插件修改其中一处，同页绑定的数据会一起更新，包括 PPTX 内嵌的 Excel 数据。质量检查可以找出数值不一致的地方，并标出可能放不下文字的表格单元格。见[降水观测场景](examples/rainfall.json)。
 
@@ -20,7 +22,7 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 生成和编辑文件无需启动桌面应用。按已保存文档的打印布局预览和导出 PDF 时，draw.io 使用 draw.io Desktop，PPTX 使用 LibreOffice。
 
-[科研组件示例](examples/components.json) · [降水观测样图](examples/rainfall.drawio) · [矢量 PDF](output/pdf/rainfall.pdf)
+[科研组件示例](examples/components.json) · [降水观测示例](examples/rainfall.json) · [draw.io](examples/rainfall.drawio) · [PowerPoint](examples/rainfall.pptx) · [矢量 PDF](output/pdf/rainfall.pdf)
 
 ## 使用
 
@@ -61,7 +63,7 @@ python3 scripts/package_plugins.py --install
 
 运行 `python3 scripts/package_plugins.py --doctor` 可核对各客户端的插件版本、绘图 Skill、MCP 工具和实际使用的 Python。新进程缺少场景 PNG 或 PDF 渲染能力时，检查会报告缺项并返回非零状态。用 `figurepress_status` 查看当前会话的状态。
 
-[查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [测速报告](bench/RESULTS.md)
+[查询、质量检查与预览](plugin/figurepress/skills/draw-research-figure/references/review.md) · [场景格式](plugin/figurepress/skills/draw-research-figure/references/scene.md) · [SVG 导入范围](plugin/figurepress/skills/draw-research-figure/references/svg.md) · [编辑 PPTX](plugin/figurepress/skills/draw-research-figure/references/pptx.md) · [编辑 draw.io](plugin/figurepress/skills/draw-research-figure/references/drawio.md) · [v0.1.0 历史测速](bench/RESULTS.md)
 
 项目以 [Scientific Illustrator](https://github.com/icebird1998/scientific-illustrator) 为功能参考，独立实现绘图和导出。
 

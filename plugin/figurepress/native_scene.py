@@ -62,6 +62,8 @@ class NativePage:
             for field in ('stack', 'role'):
                 if obj.get(field):
                     item[field] = obj[field]
+            if obj.get('plot_dataset') and item['kind'] == 'line':
+                item['plotDataset'] = obj['plot_dataset']
             if obj.get('binding'):
                 self._collect(item, obj['binding'])
             self.objects[ident] = obj.get('parent'), item
@@ -221,7 +223,3 @@ def native_page_names(source):
         with pptx_read.presentation(path) as (_, paths, _):
             return list(range(1, len(paths) + 1))
     raise ValueError('expected .drawio or .pptx')
-
-
-def native_page_count(source):
-    return len(native_page_names(source))

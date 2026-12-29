@@ -10,6 +10,7 @@ from scene import SIDES
 def _box(obj, frame, kind):
     fmt = obj['style']
     return dict(id=obj['id'], kind=kind, **frame.box(obj['geometry']), text=obj.get('label', ''),
+                textColor=fmt.get('textColor', fmt.get('fontColor')),
                 stack=obj.get('stack'), role=obj.get('role'), fill=fmt.get('fill', fmt.get('fillColor')),
                 rotation=float(obj['geometry'].get('rotation', fmt.get('rotation', 0))),
                 runs=obj.get('runs', []), align=fmt.get('align', 'center'), fontSize=float(fmt.get('fontSize', 0))*frame.sy,
@@ -41,6 +42,8 @@ def pptx_view(shapes, size):
     import pptx_read as pptx
     from pptx_format import table_cells
     from pptx_routes import binding
+    from pptx_import import vector_drawing
+    from vector_path import native_path
 
     if size is None:
         raise ValueError('missing slide dimensions')
@@ -70,6 +73,11 @@ def pptx_view(shapes, size):
             box = _box(obj, frame, 'freeform' if kind == 'line' else kind)
             if kind == 'table':
                 box['cells'] = list(table_cells(pptx.get_table(el), frame))
+            elif kind == 'freeform' and box['fill'] not in (None, 'none'):
+                try:
+                    box['outline'] = native_path(vector_drawing(el, box), obj['style'])
+                except (ValueError, KeyError):
+                    box['outline'] = None
             items.append(box)
     return dict(width=int(size.get('cx'))/9525, height=int(size.get('cy'))/9525, items=items, skipped=skipped)
 
@@ -77,6 +85,7 @@ def pptx_view(shapes, size):
 def drawio_view(cells, model, *, include_data=False):
     import drawio_read as drawio
     from drawio_data import audit_data
+    from drawio_import import read_stencil
 
     objects = {k: drawio.describe(k, *v) for k, v in cells.items()}
     frames = {}
@@ -95,7 +104,13 @@ def drawio_view(cells, model, *, include_data=False):
             kind = 'group' if obj['class'] == 'group' else obj['style'].get('shape', 'rect')
             if 'text' in cells[ident][1].get('style', '').split(';'):
                 kind = 'text'
-            items[ident] = _box(obj, frame(obj['parent']), kind)
+            box = _box(obj, frame(obj['parent']), kind)
+            if kind == 'stencil' and box['fill'] not in (None, 'none'):
+                try:
+                    box['outline'] = read_stencil(dict(obj, geometry=box), cells[ident][1])
+                except (ValueError, KeyError, IndexError):
+                    box['outline'] = None
+            items[ident] = box
     for ident, obj in objects.items():
         if obj['class'] != 'edge':
             continue
@@ -119,7 +134,7 @@ def drawio_view(cells, model, *, include_data=False):
         else:
             skipped.append(ident)
     scale = float(model.get('pageScale', 1))
-    return dict(width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
+    return dict(background=model.get('background', '#FFFFFF'), width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
                 **(audit_data(objects) if include_data else {}),
                 items=list(items.values()), skipped=skipped)
 
@@ -129,8 +144,12 @@ def read_slide(path, slide, *, include_data=False):
     from pptx_data import audit_data
     with pptx.presentation(path) as (deck, paths, size):
         part = pptx.slide_path(paths, slide)
-        shapes = pptx.index_shapes(pptx.read_part(deck, part))
+        from pptx_format import paint_style
+        from xml_text import child
+        root = pptx.read_part(deck, part)
+        shapes = pptx.index_shapes(root)
         view = pptx_view(shapes, size)
+        view['background'] = paint_style(child(root, 'cSld', 'bg', 'bgPr')).get('fill')
         if include_data:
             view.update(audit_data(deck, part, shapes))
         return view

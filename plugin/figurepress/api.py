@@ -1,4 +1,4 @@
-"""Shared boundary validation for the CLI and MCP entry points."""
+"""Validate MCP arguments before invoking a tool."""
 
 from render import FORMATS
 
