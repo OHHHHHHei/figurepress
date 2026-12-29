@@ -43,6 +43,27 @@
 
 无文字的 `panel` 和 `junction` 可与路径、节点相交，布线不会为它们绕行。标题另放 `annotation`，其文字仍检查遮挡。用角色表达真实用途，避免为了消除提示给普通节点标记分区角色。
 
+### 器件与端口
+
+让光束接到分光镜中心时，把外壳、镀膜线和透明端口编在一个原生组里。外部连线绑定端口完整 ID。外壳用无字 `panel`，标签另放，保留遮挡检查。下面是可独立渲染的局部场景。
+
+```json
+{
+  "theme":"paper","width":220,"height":150,"items":[
+    {"kind":"group","id":"split","native":true,"x":80,"y":66,"items":[
+      {"kind":"rect","id":"shell","role":"panel","x":0,"y":0,"w":48,"h":48,"fill":"#EBF2F5"},
+      {"kind":"path","id":"coating","d":"M0 48 L48 0"},
+      {"kind":"ellipse","id":"port","role":"junction","x":23,"y":23,"w":2,"h":2,"fill":"none","stroke":"none"}
+    ]},
+    {"kind":"line","id":"in","x1":12,"y1":90,"to":"split-port","toSide":"left"},
+    {"kind":"line","id":"up","from":"split-port","fromSide":"top","x2":104,"y2":14,"arrow":true},
+    {"kind":"line","id":"out","from":"split-port","fromSide":"right","x2":208,"y2":90,"arrow":true}
+  ]
+}
+```
+
+光路沿实际入射与出射方向画。移动器件后复核角度、端口和镜面朝向。原生文件中保留端口及其分组。连线跟随只保证端点连接。
+
 ## 增量编辑场景
 
 `edit_scene` 读取 `source`，保存 `output.json` 和所选格式。`output` 为文件名前缀，使用新前缀可保留原稿。所有输出以本次修改后的 JSON 为准，原生文件中的额外手工改动不会回写到场景。

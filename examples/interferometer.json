@@ -1,0 +1,55 @@
+{
+  "theme":"paper", "width":1008, "height":355,
+  "defaults":{"fontSize":18,"align":"center"},
+  "datasets":{
+    "d1":{"labels":["0","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8","1.9","2"],"values":[1,0.9755,0.9045,0.7939,0.6545,0.5,0.3455,0.2061,0.0955,0.0245,0,0.0245,0.0955,0.2061,0.3455,0.5,0.6545,0.7939,0.9045,0.9755,1]},
+    "d2":{"labels":["0","0.1","0.2","0.3","0.4","0.5","0.6","0.7","0.8","0.9","1","1.1","1.2","1.3","1.4","1.5","1.6","1.7","1.8","1.9","2"],"values":[0,0.0245,0.0955,0.2061,0.3455,0.5,0.6545,0.7939,0.9045,0.9755,1,0.9755,0.9045,0.7939,0.6545,0.5,0.3455,0.2061,0.0955,0.0245,0]}
+  },
+  "items":[
+    {"kind":"text","id":"setup","x":20,"y":8,"w":504,"h":36,"align":"left","fontSize":23,"bold":true,"text":"(a)  Balanced Mach–Zehnder interferometer"},
+    {"kind":"group","native":true,"id":"split","x":120,"y":240,"items":[
+      {"kind":"rect","id":"shell","role":"panel","x":0,"y":0,"w":48,"h":48,"fill":"#EBF2F5","stroke":"#657888"},
+      {"kind":"path","id":"coating","d":"M0 48 L48 0","strokeWidth":2.6},
+      {"kind":"ellipse","id":"port","role":"junction","x":23,"y":23,"w":2,"h":2,"stroke":"none","fill":"none"}
+    ]},
+    {"kind":"group","native":true,"id":"combine","x":366,"y":106,"items":[
+      {"kind":"rect","id":"shell","role":"panel","x":0,"y":0,"w":48,"h":48,"fill":"#EBF2F5","stroke":"#657888"},
+      {"kind":"path","id":"coating","d":"M0 48 L48 0","strokeWidth":2.6},
+      {"kind":"ellipse","id":"port","role":"junction","x":23,"y":23,"w":2,"h":2,"stroke":"none","fill":"none"}
+    ]},
+    {"kind":"group","native":true,"id":"upper","x":123,"y":109,"items":[
+      {"kind":"path","id":"mirror","d":"M0 42 L42 0","strokeWidth":6},
+      {"kind":"ellipse","id":"port","role":"junction","x":20,"y":20,"w":2,"h":2,"fill":"none","stroke":"none"}
+    ]},
+    {"kind":"group","native":true,"id":"lower","x":369,"y":243,"items":[
+      {"kind":"path","id":"mirror","d":"M0 42 L42 0","strokeWidth":6},
+      {"kind":"ellipse","id":"port","role":"junction","x":20,"y":20,"w":2,"h":2,"fill":"none","stroke":"none"}
+    ]},
+    {"kind":"rect","id":"plate","x":260,"y":105,"w":14,"h":50,"fill":"#F3CE98","stroke":"#955015"},
+    {"kind":"rect","id":"right","x":486,"y":113,"w":7,"h":34,"fill":"#006EAA","stroke":"none"},
+    {"kind":"rect","id":"top","x":373,"y":57,"w":34,"h":7,"fill":"#9441A1","stroke":"none"},
+    {"kind":"line","id":"input","x1":26,"y1":264,"to":"split-port","toSide":"left","stroke":"#157F59","strokeWidth":2.6,"arrow":true},
+    {"kind":"line","id":"up","from":"split-port","fromSide":"top","to":"upper-port","toSide":"bottom","stroke":"#157F59","strokeWidth":2.6},
+    {"kind":"line","id":"phase-in","from":"upper-port","fromSide":"right","to":"plate","toSide":"left","stroke":"#157F59","strokeWidth":2.6,"arrow":true},
+    {"kind":"line","id":"phase-out","from":"plate","fromSide":"right","to":"combine-port","toSide":"left","stroke":"#157F59","strokeWidth":2.6},
+    {"kind":"line","id":"reference","from":"split-port","fromSide":"right","to":"lower-port","toSide":"left","stroke":"#157F59","strokeWidth":2.6,"arrow":true},
+    {"kind":"line","id":"return","from":"lower-port","fromSide":"top","to":"combine-port","toSide":"bottom","stroke":"#157F59","strokeWidth":2.6},
+    {"kind":"line","id":"out1","from":"combine-port","fromSide":"right","to":"right","toSide":"left","stroke":"#157F59","strokeWidth":2.6,"arrow":true},
+    {"kind":"line","id":"out2","from":"combine-port","fromSide":"top","to":"top","toSide":"bottom","stroke":"#157F59","strokeWidth":2.6,"arrow":true},
+    {"kind":"text","id":"source","x":17,"y":227,"w":76,"h":30,"text":"Input"},
+    {"kind":"text","id":"bs1","x":75,"y":292,"w":138,"h":30,"text":"50:50 splitter"},
+    {"kind":"text","id":"bs2","x":221,"y":165,"w":155,"h":30,"text":"Recombiner","align":"right"},
+    {"kind":"text","id":"phase","x":197,"y":68,"w":140,"h":30,"text":"Phase shift φ","textColor":"#844409"},
+    {"kind":"text","id":"mirror1","x":39,"y":92,"w":78,"h":30,"text":"Mirror"},
+    {"kind":"text","id":"mirror2","x":416,"y":264,"w":78,"h":30,"text":"Mirror"},
+    {"kind":"text","id":"d1","x":497,"y":113,"w":42,"h":34,"text":"D1","bold":true,"textColor":"#006EAA"},
+    {"kind":"text","id":"d2","x":410,"y":44,"w":42,"h":34,"text":"D2","bold":true,"textColor":"#9441A1"},
+    {"kind":"text","id":"response","x":574,"y":8,"w":420,"h":36,"align":"left","fontSize":23,"bold":true,"text":"(b)  Ideal output power fractions"},
+    {"kind":"linePlot","id":"power","x":574,"y":52,"w":410,"h":278,"fontSize":16,
+      "xLabel":"Phase shift φ / π","yDomain":[0,1],"xValues":[0,0.1,0.2,0.3,0.4,0.5,0.6,0.7,0.8,0.9,1,1.1,1.2,1.3,1.4,1.5,1.6,1.7,1.8,1.9,2],
+      "series":[
+        {"name":"D1","dataset":"d1","stroke":"#006EAA","strokeWidth":3},
+        {"name":"D2","dataset":"d2","stroke":"#9441A1","strokeWidth":3,"dashed":true}
+      ]}
+  ]
+}

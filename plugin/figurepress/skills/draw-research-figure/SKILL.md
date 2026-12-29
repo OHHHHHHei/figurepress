@@ -11,21 +11,19 @@ description: 用 FigurePress 把研究流程、论文方法或参考图画成可
 
 以下规划在内部简短完成，然后直接作图。
 
-1. **写下核心差异。** 用一句话说清相对原有做法或认识，读者应看出什么变化，凭什么成立。有多项贡献时，画它们共同解决的问题，或取作者最强调的一项。区分实测、模拟、假设和示意，材料没有的数值和因果留空。
-2. **选证据，定主体。** 找出最能让人看懂这句话的一项证据，作为画面主体。机制可用一个具体算例，系统看边界与数据流，理论看条件与结论，实证看效应与不确定性。按[设计索引](references/design.md)选画法，需要示例时只读对应短页。
-3. **围绕主体分配画面。** 先画主体，给它最大的连续区域，用领域里的真实对象展开，例如节点、序列、样品或坐标。再补看懂它所需的输入、参照和结果。其余步骤合并成一个有名称的块或移到图注。相同结构只画一次并标明次数，重复出现时让差异成为看点。
-4. **按角色用色。** 没有指定风格时用 `"theme":"paper"`，文字和描边先用深中性色。把颜色留给需要辨认的类别、数量或唯一重点，已有颜色保持原值。做法见[视觉与配色](references/visual.md)。
-
-构图拿不准时可用 [search_references](references/galleries.md) 按结构找原图。需要看图才设置 `inline_preview:true`，比较一至三张的主次、对齐与留白，从中取一个能解释当前材料的安排。多个同级类别需要成套填色时可用 `list_palettes`。已有合适方案就直接画。
+1. **定读者的问题。** 一句话说清希望读者看出什么，哪项证据能支持它。先分清实测、模拟、假设和示意。保留单位、边界条件和例外。
+2. **看真实论文图。** 有指定参考先按原图。为新论文主图设计时，用 [search_references](references/galleries.md) 加 `inline_preview:true` 看一至三张已发表的原图。可用 `study` 选成对案例，筛选用 `selection`，连接用 `paths`，比较用 `comparison`。其他问题按[设计索引](references/design.md)选关系，再查图库。记下论文和可查的图号，找出画面中固定了什么、什么在变、视线靠什么移动。只有文字或图片打不开时，按材料继续作图，交付时说明未能对照原图。
+3. **取舍构图。** 若材料有两种读法，在内部各用一句话预判读者会看见什么、可能误读什么。借用原图中能回答问题的一种安排。把连续空间给关键证据，选一个具体算例、实物路径或带单位的坐标承载它。其余内容合并或移至图注。例图里的对象、数字和结论留在原论文。
+4. **用视觉线索带路。** 同一对象保持位置或色义，变化用轮廓、线型或相邻标注指出。未指定风格时用 `"theme":"paper"`。从参考图提取颜色的用途，结合印刷对比度选色，多个同级类别可用 `list_palettes`。见[视觉与配色](references/visual.md)。
 
 ## 根据参考图或研究材料建立场景
 
 - 复刻时先看原图，核对文字、数字、箭头方向、层次和版面，保留原有含义和配色。仅裁取必需的照片或纹理作为 `image`。无法辨读的数据留待核对。支持的本地 SVG 可直接用 `render_svg_reference`，传入 `source`、`output`、`formats`。遇到不支持的元素时，查看原图并重建相关结构。见 [SVG 导入范围](references/svg.md)。
 - 一张图写成一个场景，按绘制顺序分配稳定 ID。画幅自由时可同时省略 `width` 和 `height`，让画布随内容定尺寸。独立模块用 `group` 并设 `native:true`，方便整组移动。用 `role` 标记无字分区框 `panel`、无字分叉点 `junction`、旁注 `annotation` 和重点 `accent`。分区标题单独标注。带 + 或 × 的运算节点照常用 `from`、`to` 连接。形状与连线可设 `dashed:true`。
-- 规则结构可用 `pipeline`、`graph`、`matrix`、`distribution`、`repeat`、`neuralNetwork`、`featureMap` 或 `attention`。同级模块用 `group` 的 `layout:"row"` 或 `layout:"column"` 排列，`gap` 控制留白。`pipeline` 和 `graph` 可用 `fit:true` 给长标签留足空间。无环分支用 `layout:"layered"`，反馈单独画 `line`。用 `from`、`to` 绑定节点，折点用 `via`，曲线用 `control`。
+- 规则结构可用 `pipeline`、`graph`、`matrix`、`distribution`、`repeat`、`neuralNetwork`、`featureMap` 或 `attention`。同级模块用 `group` 的 `layout:"row"` 或 `layout:"column"` 排列，`gap` 控制留白。`pipeline` 和 `graph` 可用 `fit:true` 给长标签留足空间。无环分支用 `layout:"layered"`，反馈单独画 `line`。器件内部的连接点可用[分组内端口](references/scene.md#器件与端口)。用 `from`、`to` 绑定节点，折点用 `via`，曲线用 `control`。
 - 需要看到对象形状时用 `path` 勾出轮廓，用 `line.label` 标出传递的量或成立条件。长标签在指定宽度内用 `wrap:true`。有实际序列时用 `linePlot` 共用坐标轴，注明单位和区间含义。等距类别和数值横轴要分清，间距有意义时传 `xValues`。
 - 公式用 `runs` 保持斜体和上下标在同一标签内。共享数据放入 `datasets`，用 `dataset` 绑定表格、柱状图和文字。详见[场景格式](references/scene.md)。
-- `render_figure` 只传 `scene` 和 `scene_path` 中的一项。用一次调用生成所需 `formats`，例如 `["drawio","pptx","svg"]`。已知最终栏宽时一并传 `target_width_mm`。把作者明确要求保留的原文放入 `required_text`，例如门控条件。只在需要交付或保存位图时额外选 `png`。
+- `render_figure` 只传 `scene` 和 `scene_path` 中的一项。用一次调用生成所需 `formats`，例如 `["drawio","pptx","svg"]`。已知最终栏宽时一并传 `target_width_mm`。把作者明确要求保留的原文放入 `required_text`，例如门控条件。容易放错的数值用 `expected_labels` 按对象 ID 对照原始材料。只在需要交付或保存位图时额外选 `png`。
 
 ## 编辑已有文件
 
@@ -38,8 +36,8 @@ description: 用 FigurePress 把研究流程、论文方法或参考图画成可
 ## 一次快速审阅
 
 1. **看实际图像。** 优先看 `render_figure` 返回的内嵌场景缩略图。没有内嵌图时打开已有 PNG，或用 `render_preview` 预览。缺少 resvg 时，优先预览已导出的 draw.io 或 PPTX。小字和密集处用 `ids` 或 `region` 放大。始终没有看到图像时，在交付说明中写明尚未做视觉检查。
-2. **先凭画面复述，再对材料。** 新图只看画面说出核心差异和支持它的证据，与开始写下的那句话比较。随后按材料核对方向、单位、数值、图例和例外，涉及训练与推理时核对各自路径。复刻稿核对原图。多组数据只靠颜色区分时，用 `render_preview` 的 `grayscale:true` 看线型、位置或直接标注是否足以区分。局部编辑可用 `preview_diff` 比较前后。
-3. **按问题大小修改。** 错字、错连、遮挡或个别样式用 `edit_scene` 或对应原生编辑工具集中修正。若第一眼落在次要部分，或各模块平均铺开、看不出差异，就回到主体重新分配画面，再生成一次。改完复看受影响的区域。
+2. **先看图，再对证据。** 遮住长说明，指出画面里的关键差异。若条件反过来，图上哪个对象会变？对照材料逐个代入画出的输入，核对去留、数值归属、方向、单位、训练与推理的例外。对象太多时至少核对规则两侧和边界，注明抽查范围。只有颜色能区分时用 `render_preview` 的 `grayscale:true` 复看。
+3. **回看选中的论文原图。** 比较相同阅读任务下的主次、对齐、留白和颜色分工。能沿原图里的线索读出本图证据吗？错字、错连和遮挡集中局改。关键证据仍要靠说明猜时，保留原始事实、数据绑定和对应对象 ID，用新输出前缀重排一次，复看后留下更清楚的一版。用 `preview_diff` 查修订差异。复刻和局部编辑以用户原稿为准。
 4. **检查交付尺寸。** 先看返回的 `review` 和 `outside_canvas`。按需用 `validate_figure` 检查更多间距、错连或数据问题，已知栏宽时可附 `target_width_mm`。见[查找与检查](references/review.md)。
 
 场景预览反映 JSON。需要核对原生文件的换行或连线时，从已保存的 `.drawio` 或 `.pptx` 渲染。交付时给出文件路径，标明预览来源和待核对内容。

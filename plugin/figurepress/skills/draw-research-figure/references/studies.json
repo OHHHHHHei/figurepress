@@ -1,0 +1,104 @@
+{
+  "selection": [
+    {
+      "id": "cvpr2025-Yang_TopV_Compatible_Token_Pruning_with_Inference_Time_Optimization_for_Fast_CVPR_2025_paper",
+      "venue": "CVPR",
+      "year": 2025,
+      "title": "TopV: Compatible Token Pruning with Inference Time Optimization for Fast and Low-Memory Multimodal Vision Language Model",
+      "pdf_page": 3,
+      "figure_number": 1,
+      "paper": "https://openaccess.thecvf.com/content/CVPR2025/html/Yang_TopV_Compatible_Token_Pruning_with_Inference_Time_Optimization_for_Fast_CVPR_2025_paper.html",
+      "image": "images/cvpr/final/cvpr2025-Yang_TopV_Compatible_Token_Pruning_with_Inference_Time_Optimization_for_Fast_CVPR_2025_paper.jpg",
+      "pattern": "conceptual",
+      "w": 1271,
+      "h": 452,
+      "question": "哪些对象在筛选后消失？",
+      "observe": "TopV 左侧各层词元对齐。保留的视觉词元用蓝色，删去的位置留下浅色虚线格。顺列看就能追踪一个词元。图库取样约 #5B9CD2、#D7E3EF。",
+      "avoid": "把剩余对象向左挤紧会抹掉身份。若研究的是重排，另画新顺序，别把移位画成删除。"
+    },
+    {
+      "id": "icml2025-0029",
+      "venue": "ICML",
+      "year": 2025,
+      "title": "A Unified Approach to Routing and Cascading for LLMs",
+      "pdf_page": 2,
+      "figure_number": 1,
+      "paper": "https://proceedings.mlr.press/v267/dekoninck25a.html",
+      "image": "images/icml/final/icml2025-0029.jpg",
+      "pattern": "teaser",
+      "w": 1065,
+      "h": 279,
+      "question": "同一输入可能分给谁，实际走了哪条路？",
+      "observe": "三种策略用留白分开，查询、路由、模型和停止各有固定颜色。黑色实箭头与灰色虚箭头区分路径。路由约 #FFCB99，模型约 #99FFCD。",
+      "avoid": "把备选分支都画成同等实线会暗示同时执行。若要逐项核对去留，改用固定位置。"
+    }
+  ],
+  "paths": [
+    {
+      "id": "cvpr2025-Zhou_All-Optical_Nonlinear_Diffractive_Deep_Network_for_Ultrafast_Image_Denoising_CVPR_2025_paper",
+      "venue": "CVPR",
+      "year": 2025,
+      "title": "All-Optical Nonlinear Diffractive Deep Network for Ultrafast Image Denoising",
+      "pdf_page": 2,
+      "figure_number": 1,
+      "paper": "https://openaccess.thecvf.com/content/CVPR2025/html/Zhou_All-Optical_Nonlinear_Diffractive_Deep_Network_for_Ultrafast_Image_Denoising_CVPR_2025_paper.html",
+      "image": "images/cvpr/final/cvpr2025-Zhou_All-Optical_Nonlinear_Diffractive_Deep_Network_for_Ultrafast_Image_Denoising_CVPR_2025_paper.jpg",
+      "pattern": "architecture",
+      "w": 1253,
+      "h": 438,
+      "question": "信号穿过哪些实体，训练反馈经过哪里？",
+      "observe": "N3DNet 把成叠光学层放在宽阔的左区，光束直接穿层。右侧控制器与光学系统分区，绿色回路绕到底边。反馈线约 #157F59。",
+      "avoid": "给每一段物理路径都加流程框会藏住入射和出射方向。只有真实存在的反馈才画回路。"
+    },
+    {
+      "id": "icml2024-1753",
+      "venue": "ICML",
+      "year": 2024,
+      "title": "I/O Complexity of Attention, or How Optimal is FlashAttention?",
+      "pdf_page": 4,
+      "figure_number": 1,
+      "paper": "https://proceedings.mlr.press/v235/saha24a.html",
+      "image": "images/icml/final/icml2024-1753.jpg",
+      "pattern": "architecture",
+      "w": 480,
+      "h": 237,
+      "question": "哪两组输入产生中间量，哪些中间量在同一层？",
+      "observe": "求和树底部两组输入颜色不同。中间一条蓝带横贯同级节点，汇聚关系靠连线表达。蓝带约 #B4C7E7，左侧输入约 #F6CAAF。",
+      "avoid": "层级顺序可以抽象，距离与方向有物理意义的装置不能按树深重新布线。"
+    }
+  ],
+  "comparison": [
+    {
+      "id": "neurips2023-0239",
+      "venue": "NeurIPS",
+      "year": 2023,
+      "title": "CROMA: Remote Sensing Representations with Contrastive Radar-Optical Masked Autoencoders",
+      "pdf_page": 3,
+      "figure_number": 1,
+      "paper": "https://proceedings.neurips.cc/paper_files/paper/2023/hash/11822e84689e631615199db3b75cd0e4-Abstract-Conference.html",
+      "image": "images/neurips/final/neurips2023-0239.jpg",
+      "pattern": "architecture",
+      "w": 1006,
+      "h": 431,
+      "question": "训练与使用阶段，哪些对象保持身份，哪些操作被撤掉？",
+      "observe": "CROMA 两侧把光学和雷达输入放在对应位置，编码器沿用蓝色与紫色。左侧可见遮挡和重建，右侧展示使用方式。编码器约 #009BDE、#AE58B9。",
+      "avoid": "按阶段重新分配两种颜色会破坏模态对应。若题目在比较量值，单靠并排结构看不出差距。"
+    },
+    {
+      "id": "neurips2025-1850",
+      "venue": "NeurIPS",
+      "year": 2025,
+      "title": "Alternating Gradient Flows: A Theory of Feature Learning in Two-layer Neural Networks",
+      "pdf_page": 2,
+      "figure_number": 1,
+      "paper": "https://proceedings.neurips.cc/paper_files/paper/2025/hash/06cbd2e81dfbd3bb4cb0abce95b32584-Abstract-Conference.html",
+      "image": "images/neurips/final/neurips2025-1850.jpg",
+      "pattern": "pipeline",
+      "w": 988,
+      "h": 339,
+      "question": "不同结构下，损失曲线在哪个阶段发生变化？",
+      "observe": "每列上方是结构，正下方是相应曲线。共享的线型说明放在左列，箭头贴着阶跃标注所学内容。浅米色运算节点约 #E8D7C5。",
+      "avoid": "对齐示意曲线只能比较形态。若要比较数值，须有真实刻度和可比单位，保留区间，不能凭图形高度估算。"
+    }
+  ]
+}

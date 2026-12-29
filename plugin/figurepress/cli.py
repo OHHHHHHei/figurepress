@@ -73,9 +73,10 @@ def _command(parser, name):
         parser.add_argument('--limit', type=int, default=3)
         return list_palettes
     if name == 'search-references':
-        from reference_search import PATTERNS, SOURCES, search_references
+        from reference_search import PATTERNS, SOURCES, STUDIES, search_references
         parser.add_argument('--source', choices=SOURCES, default='gallery')
         parser.add_argument('--query', default='')
+        parser.add_argument('--study', choices=STUDIES, help='compare two published figures from the gallery')
         parser.add_argument('--pattern', choices=PATTERNS)
         parser.add_argument('--layout', help='mechanisms layout code L01–L11')
         parser.add_argument('--visual', help='mechanisms visual style V01–V06')
@@ -87,6 +88,7 @@ def _command(parser, name):
         from quality import CHECKS, validate_figure
         parser.add_argument('source', type=Path, help='scene.json, .svg, .drawio or .pptx')
         parser.add_argument('--checks', choices=CHECKS, nargs='+')
+        parser.add_argument('--expected-labels', type=json.loads, help='JSON object mapping IDs to exact label text')
         parser.add_argument('--required-text', nargs='+', help='Phrases or conditions that must appear')
         parser.add_argument('--target-width-mm', type=float, help='Review the figure at its final width in millimetres')
         parser.add_argument('--limit', type=int, default=30)

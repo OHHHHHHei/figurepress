@@ -6,7 +6,7 @@ from fields import _size
 from paper_review import PAPER_CHECKS
 from png_export import png_from_svg
 from quality import check_view
-from readability import required_phrases
+from readability import label_expectations, required_phrases
 from vector_export import svg_bytes
 
 
@@ -31,8 +31,9 @@ def _thumbnail(scene, svg, png):
 class SceneReview:
     """Review one render in memory. Keep binary content out of the JSON text result."""
 
-    def __init__(self, inline_preview, target_width_mm, required_text=None):
+    def __init__(self, inline_preview, target_width_mm, required_text=None, expected_labels=None):
         self.phrases = required_phrases(required_text)
+        self.labels = label_expectations(expected_labels)
         self.inline_preview = inline_preview
         self.width_mm = _size(target_width_mm, 'target_width_mm') if target_width_mm is not None else None
         self.png = None
@@ -41,7 +42,10 @@ class SceneReview:
         checks = LAYOUT_CHECKS if self.width_mm is None else LAYOUT_CHECKS.union(PAPER_CHECKS)
         if self.phrases:
             checks = checks.union({'missing_text'})
-        report = check_view(scene, checks, limit=4, target_width_mm=self.width_mm, phrases=self.phrases)
+        if self.labels:
+            checks = checks.union({'label_mismatch'})
+        report = check_view(scene, checks, limit=4, target_width_mm=self.width_mm,
+                            phrases=self.phrases, labels=self.labels)
         if self.inline_preview:
             try:
                 self.png = _thumbnail(scene, svg, png)

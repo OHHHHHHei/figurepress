@@ -45,6 +45,27 @@ class ScientificFigures(unittest.TestCase):
             self.assertEqual(result['changes'], [], fmt)
         return files
 
+    def test_beam_passes_through_coating_but_still_hits_a_label_in_the_group(self):
+        scene = json.loads((ROOT / 'examples/interferometer.json').read_text())
+        files = self.round_trip(scene)
+        for fmt in ('pptx', 'drawio'):
+            self.assertEqual(validate_figure(source=files[fmt], checks=['edge_crossing'])['issues'], [])
+        splitter = next(obj for obj in scene['items'] if obj['id'] == 'split')
+        splitter['items'].append(dict(kind='text', id='note', x=1, y=16, w=18, h=16, text='X'))
+        files = render_figure(scene, self.root / 'obstacle', ['drawio', 'pptx'])['files']
+        for source in files.values():
+            issue, = validate_figure(source=source, checks=['edge_crossing'])['issues']
+            if source.endswith('.drawio'):
+                self.assertEqual(issue['ids'], ['n-input', 'n-split-note'])
+
+    def test_drawio_interval_is_shared_by_traces_but_not_external_edges(self):
+        scene = json.loads((ROOT / 'examples/moving-average.json').read_text())
+        scene['items'].append(dict(kind='line', id='outside', x1=590, y1=20, x2=590, y2=333))
+        source = render_figure(scene, self.root / 'chart', ['drawio'])['files']['drawio']
+        issues = validate_figure(source=source, checks=['edge_crossing'])['issues']
+        self.assertEqual([i['ids'] for i in issues if 'n-plot-band-2' in i['ids']],
+                         [['n-outside', 'n-plot-band-2']])
+
     def test_custom_curve_and_radius_are_native(self):
         curve = 'M5 10 C25 -30 80 60 120 20 Q70 120 5 60 L5 10 Z'
         scene = dict(width=300, height=180, items=[
