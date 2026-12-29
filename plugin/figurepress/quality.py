@@ -9,14 +9,15 @@ from data_bindings import disagreements
 from spatial import BoxIndex, outside_canvas, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
 from scene_schema import load_scene
+from readability import check_contrast, check_phrases, required_phrases
 from lanes import Lanes
 from routing import crosses
 from scene import line_points, normalize, port_position
 
 
-DEFAULT_CHECKS = ('edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
+DEFAULT_CHECKS = ('low_contrast', 'edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
                   'edge_crossing', 'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
-CHECKS = DEFAULT_CHECKS + PAPER_CHECKS
+CHECKS = DEFAULT_CHECKS + PAPER_CHECKS + ('missing_text',)
 
 
 def _segments(item):
@@ -153,20 +154,25 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
 
 
 def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30,
-                    target_width_mm=None):
+                    target_width_mm=None, required_text=None):
     if type(limit) is not int or limit < 1:
         raise ValueError('limit must be a positive integer')
-    defaults = DEFAULT_CHECKS if target_width_mm is None else CHECKS
+    phrases = required_phrases(required_text)
+    defaults = DEFAULT_CHECKS if target_width_mm is None else DEFAULT_CHECKS + PAPER_CHECKS
     enabled = set(defaults) if checks is None else {_text(c, 'check') for c in _list(checks, 'checks')}
     if enabled - set(CHECKS):
         raise ValueError(f'unknown checks: {sorted(enabled - set(CHECKS))}')
     if target_width_mm is None and enabled.intersection(PAPER_CHECKS):
         raise ValueError('paper checks require target_width_mm')
+    if phrases:
+        enabled.add('missing_text')
+    elif 'missing_text' in enabled:
+        raise ValueError('missing_text requires required_text')
     view = _load_view(scene, scene_path, source, slide, page, 'dataset_mismatch' in enabled)
-    return check_view(view, enabled, limit, target_width_mm)
+    return check_view(view, enabled, limit, target_width_mm, phrases)
 
 
-def check_view(view, enabled, limit, target_width_mm=None):
+def check_view(view, enabled, limit, target_width_mm=None, phrases=()):
     """Check a resolved view without repeating layout, routing or asset loading."""
     boxes = {b['id']: b for b in view['items'] if 'w' in b and b['kind'] not in ('group', 'freeform')}
     # Keep all terminal geometry, but let connectors pass through decorative guides.
@@ -179,6 +185,10 @@ def check_view(view, enabled, limit, target_width_mm=None):
             if len(issues) < limit:
                 issues.append(dict(code=code, ids=[o['id'] for o in objects], suggestion=suggestion, **detail))
 
+    if phrases:
+        check_phrases(view['items'], phrases, report)
+    if 'low_contrast' in enabled:
+        check_contrast(view, report)
     # Keep print warnings visible even when many layout issues reach the sample limit.
     paper = review_paper(view, target_width_mm, report) if target_width_mm is not None else None
     measure = enabled & {'missing_font', 'text_overflow', 'overlap', 'edge_crossing'}

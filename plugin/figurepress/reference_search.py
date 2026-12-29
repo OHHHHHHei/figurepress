@@ -3,6 +3,8 @@
 import json
 import math
 from pathlib import Path
+from functools import lru_cache
+from io import BytesIO
 from urllib.parse import quote
 
 from fields import _size, _text
@@ -51,6 +53,8 @@ def _reference(row, source):
         result.update(pattern=row['pattern'])
     else:
         result.update(layout=row['layout_style'], visual=row['visual_style'], figure=row['figure_number'])
+        if row.get('caption'):
+            result['caption'] = row['caption'][:280]
     if row.get('pdf_page') is not None:
         result['page'] = row['pdf_page']
     return result
@@ -90,3 +94,31 @@ def search_references(*, source='gallery', query='', pattern=None, layout=None, 
         matches.sort(key=lambda r: abs(math.log(_ratio(r) / aspect_ratio)))
     return dict(source=source, indexed=len(rows), matched=len(matches),
                 results=[_reference(row, source) for row in matches[:limit]])
+
+
+@lru_cache(maxsize=12)
+def _thumbnail(url):
+    from urllib.request import urlopen
+    from PIL import Image
+
+    with urlopen(url, timeout=6) as response:
+        data = response.read(12 * 1024 * 1024)
+    with Image.open(BytesIO(data)) as image:
+        image.thumbnail((720, 420))
+        buffer = BytesIO()
+        image.save(buffer, 'PNG')
+        return buffer.getvalue()
+
+
+def reference_previews(result):
+    """Attach at most three images in result order. Keep metadata usable offline."""
+    repo, _ = SOURCES[result['source']]
+    prefix = f'https://github.com/{repo}/blob/main/'
+    for row in result['results'][:3]:
+        path = row['preview'].removeprefix(prefix)
+        try:
+            png = _thumbnail(f'https://raw.githubusercontent.com/{repo}/main/{path}')
+        except (ImportError, OSError, ValueError) as exc:
+            row['preview_unavailable'] = str(exc)
+            continue
+        yield row, png

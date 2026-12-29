@@ -6,6 +6,7 @@ from components import COMPONENTS, component
 from composition import Sizing, arrange
 from fields import STYLE, _fields, _list, _number, _size, _text
 from groups import bounds, translate, union
+from plots import plot_group
 from routing import layered
 from themes import CLASSIC
 
@@ -57,7 +58,7 @@ def _distribution(raw, ident, x, y, style, theme, sizing):
 
 def _flow(raw, ident, x, y, style, theme, sizing):
     graph = raw['kind'] == 'graph'
-    allowed = _BOX | {'nodes', 'shape', 'gap', 'direction', 'edgeStyle', 'fit'}
+    allowed = _BOX | {'nodes', 'shape', 'gap', 'direction', 'edgeStyle', 'fit', 'wrap'}
     if graph:
         allowed |= {'edges', 'layout', 'siblingGap'}
     _fields(raw, allowed, raw['kind'])
@@ -73,6 +74,8 @@ def _flow(raw, ident, x, y, style, theme, sizing):
     gap = _number(raw.get('gap', 32), 'gap')
     base = {**style, 'kind': raw.get('shape', 'ellipse' if graph else theme.process_shape),
             'w': raw.get('w', 40 if graph else 120), 'h': raw.get('h', 40)}
+    if 'wrap' in raw:
+        base['wrap'] = raw['wrap']
     nodes = []
     for i, node in enumerate(_list(raw.get('nodes'), 'nodes'), 1):
         if isinstance(node, str):
@@ -83,7 +86,7 @@ def _flow(raw, ident, x, y, style, theme, sizing):
         for key in ('w', 'h'):
             _size(box[key], key)
         _text(box['id'], 'node id')
-        if fit:
+        if fit or box.get('wrap'):
             box = sizing.fit(sizing.dimensions(box))
         nodes.append(box)
 
@@ -154,7 +157,7 @@ def _group(raw, ident, x, y, theme, sizing):
 
 
 _LAYOUTS = {'matrix': _matrix, 'distribution': _distribution, 'graph': _flow, 'pipeline': _flow}
-_COMPACT = _LAYOUTS.keys() | COMPONENTS.keys() | {'group', 'repeat'}
+_COMPACT = _LAYOUTS.keys() | COMPONENTS.keys() | {'group', 'repeat', 'linePlot', 'legend'}
 _MARGIN = 24
 
 
@@ -193,7 +196,9 @@ def expand(raw, theme=CLASSIC, sizing=None):
     if not ident.strip():
         raise ValueError('layout needs a nonempty id')
     x, y = _number(raw.get('x', 0), 'x'), _number(raw.get('y', 0), 'y')
-    if kind in COMPONENTS:
+    if kind in ('linePlot', 'legend'):
+        yield from _group(plot_group(raw, theme, sizing), ident, x, y, theme, sizing)
+    elif kind in COMPONENTS:
         for child in component(raw, ident, x, y, theme):
             yield from expand(child, theme, sizing)
     elif kind in ('group', 'repeat'):

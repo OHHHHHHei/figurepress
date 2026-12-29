@@ -7,6 +7,7 @@ from data_bindings import materialize
 from fields import _list, _number, _size, _text
 from groups import bounds, translate, union
 from text_checks import measure_label
+from labels import wrap_text
 
 
 @dataclass(frozen=True)
@@ -37,13 +38,13 @@ class Sizing:
         label, _ = materialize(label, self.sources)
         if not (label.get('text') or label.get('runs')):
             return box
-        style = {**self.defaults, **label}
+        style = wrap_text({**self.defaults, **label})
         w, h = measure_label(style)
         size = style.get('fontSize', 16)
         if any(r.get('script') for r in label.get('runs', [])):
             h = max(h, size * 1.35)
-        elif '\n' in label.get('text', ''):
-            h = max(h, len(label['text'].split('\n')) * size * 1.2)
+        elif '\n' in style.get('text', ''):
+            h = max(h, len(style['text'].split('\n')) * size * 1.2)
         # Rectangular text must fit inside the sloping or curved boundaries.
         if box.get('kind') == 'diamond':
             w, h = 2 * (w + 10), 2 * (h + 8)
@@ -54,6 +55,8 @@ class Sizing:
         else:
             w, h = w + max(16, size * 1.1), h + max(12, size * 0.75)
         # A manual width or height override remains authoritative after layout too.
+        if style.get('wrap'):
+            w = style['w']
         return dict(box, w=patch.get('w', max(box.get('w', 0), ceil(w))),
                     h=patch.get('h', max(box.get('h', 0), ceil(h))))
 
@@ -68,7 +71,7 @@ def _frame(item):
             _number(item.get(key), key)
     elif kind == 'polyline':
         _list(item.get('points'), 'points')
-    else:
+    elif kind != 'path':
         _text(kind, 'kind')
         for key in ('w', 'h'):
             _size(item.get(key), key)
@@ -80,7 +83,7 @@ def _block(children, sizing):
     parts, frames = [], []
     for parents, child in children:
         item = translate(child, '', 0, 0)
-        if item.get('kind') not in ('line', 'polyline'):
+        if item.get('kind') not in ('line', 'polyline', 'path'):
             item = sizing.dimensions(item)
             item.setdefault('x', 0)
             item.setdefault('y', 0)

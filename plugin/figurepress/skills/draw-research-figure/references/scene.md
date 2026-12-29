@@ -79,6 +79,24 @@
 
 通过插件编辑 PPTX 或 draw.io 时，`binding` 标明对象的数据来源。修改一个表格数据单元格、绑定的文字或图表数据后，同页引用随之更新。旧文件没有绑定时仍独立编辑。不同文件、不同页和原始 JSON 分别保存。SVG、PNG 和 PDF 只呈现导出时的内容。
 
+## 折线、区间带和图例
+
+`linePlot` 用一套线性坐标画所有系列。图例、轴、曲线和区间带组成可编辑分组，默认大小 480 × 280。系列用 `name` 命名，`values` 可以有负数，也可以换成指向共享数据的 `dataset`。所有系列至少含两个样本且数量相同。共享数据沿用非负约束，各系列标签须同序一致。
+
+```json
+{"kind":"linePlot","id":"trend","xValues":[0,1,4],"yDomain":[0,10],"xLabel":"Time (s)","yLabel":"Amplitude (V)",
+ "series":[
+   {"name":"Observed","values":[2,5,7],"lower":[1,4,5],"upper":[3,7,8],"bandFill":"#DEECF3","stroke":"#215F8A"},
+   {"name":"Reference","values":[2,3,4],"dashed":true,"stroke":"#A54D18"}
+ ]}
+```
+
+`xValues` 为严格递增的数值。省略时等距排列，横轴标注为数据集标签或从 1 开始的序号。刻度拥挤时会减少标签，保留全部数据点。纵轴自动覆盖全部值，手动给出的 `yDomain` 也须覆盖区间。仅在有上下界时提供成对的 `lower`、`upper`，并在图上说明区间定义。每个值须落在对应区间内。多个色带为实色，重叠时可分图并固定相同坐标范围。
+
+默认图例沿用各系列的 `stroke`、`strokeWidth` 和 `dashed`。多图共用时设置 `legend:false`，单独放置 `{"kind":"legend","id":"key","entries":[{"name":"Observed","stroke":"#215F8A"},{"name":"Reference","dashed":true,"stroke":"#A54D18"}]}`。
+
+用 `edit_scene` 的 `changes:[{"dataset":"weekly","data":[{"index":2,"value":6}]}]` 更新源数据并重新绘图。区间和派生序列由作者提供，修改时一起复核。导出后，曲线为分组矢量对象。直接移动原生文件里的点不会反推数据，也没有内嵌的折线图工作簿。保留场景 JSON 做数据修订。
+
 ## 按内容排列模块
 
 `group` 设置 `layout:"row"` 横排或 `layout:"column"` 纵排。每个子项占一个位置，包括嵌套的组、矩阵和流程。按实际外框排列，保留模块内的相对位置。组内绑定端点的连线跟随节点，不占位置。`gap` 是非负间隔，默认 24。`align` 在垂直于排列方向的一轴上对齐，可用 `start`、`center`（默认）或 `end`。文字和带标签的形状可省略坐标与尺寸。
@@ -142,10 +160,15 @@
 |---|---|
 | `rect`、`roundRect`、`ellipse`、`diamond`、`text` | 可直接设置 `text`。嵌在形状里的标签随节点移动，单独的 `text` 有自己的文字框。四种形状都支持 `dashed:true` 虚线边框。 |
 | `line` | `from`、`to` 绑定对象 ID，`fromSide`、`toSide` 选 `left`、`right`、`top`、`bottom`。自由端使用 `x1,y1` 或 `x2,y2`。`via:[[x,y],…]` 指定折点，`control:[x,y]` 指定二次贝塞尔曲线的控制点，使用画布绝对坐标，二选一。省略端口时面向相邻折点、控制点或另一端。`arrow:true` 在终点画箭头，`dashed:true` 使用虚线。 |
+| `path` | `d` 使用 SVG 绝对指令 M、L、Q、C、Z，可混合直线、二次和三次曲线。填色时每个子路径用 Z 闭合。例子为 `"d":"M10 40 C35 0 65 0 90 40 Q50 80 10 40 Z"`。支持 `dashed`。 |
 | `polyline` | `points` 为至少两个 `[x,y]`。`closed:true` 需要至少三点并使用 `fill` 填充。开放折线支持 `arrow:true`，描边支持 `dashed:true`。 |
 | `table` | `rows` 为等宽的二维字符串数组。PPTX 使用原生表格，draw.io 单元格在可移动的同一分组里。 |
 | `chart` | `labels`、`values` 等长，绘制一个非负数值系列的纵向柱状图。`text` 可设标题。PPTX 含原生图表和嵌入的 Excel 数据，draw.io 中可分别编辑柱形、数值和类别。 |
 | `image` | `src` 为本地 PNG 或 JPEG 路径，按 `w`、`h` 放置，应保留原图比例。如果有标注，另建文字对象。 |
+
+给 `roundRect` 设置 `radius` 可指定像素圆角，范围为 0 至短边的一半。普通文字和节点标签可设 `wrap:true` 指定按宽度断行，保留显式换行。为独立文字框留足高度。流程节点会随行数增高。公式 `runs` 保持单行。
+
+`line` 可加 `"label":"T ≤ 2"`，可选 `labelPosition` 为 0 至 1 的位置，默认居中。折线按路程定位，二次曲线按参数定位。`labelOffset:[dx,dy]` 指定标注中心相对于线上位置的偏移，省略时自动避开线条。标注在场景重新布线后定位，导出为 ID 添加 `-label` 后缀的独立文字框。原生编辑器里拖动连线时需单独调整标注。
 
 给 `text` 或形状标签添加上下标时，用 `runs` 按顺序写出单行文字。`script` 可取 `sub`（下标）或 `super`（上标），各段的 `italic` 可以覆盖对象的斜体设置。`text` 可省略，同时提供时应与各段拼接的文字一致。下面的损失函数在 draw.io 和 PPTX 中各保留为一个可编辑标签。场景 PDF 按字符尝试本机可用的备用字体，`missing_glyphs` 列出仍缺失的字符，此示例使用 STIX Two Text。
 

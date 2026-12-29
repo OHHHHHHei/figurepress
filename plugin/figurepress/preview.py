@@ -115,8 +115,10 @@ def _fast_preview(source, view, png, width, crop):
 
 
 def render_preview(source, output, width=1600, *, slide=1, page=None, region=None, ids=None, padding=None,
-                   mode='auto') -> dict:
+                   mode='auto', grayscale=False) -> dict:
     """Render a native page at the requested width, optionally cropping in page coordinates."""
+    if not isinstance(grayscale, bool):
+        raise ValueError('grayscale must be a boolean')
     if type(width) is not int or width < 1:
         raise ValueError("preview width must be a positive integer in pixels")
     source = Path(source).expanduser().resolve(strict=True)
@@ -174,6 +176,14 @@ def render_preview(source, output, width=1600, *, slide=1, page=None, region=Non
                 with Image.open(png) as img:
                     clipped = img.crop(crop)
                 clipped.save(png)
+        if grayscale:
+            try:
+                from PIL import Image
+            except ImportError as exc:
+                raise RuntimeError('Install Pillow for grayscale previews') from exc
+            with Image.open(png) as img:
+                gray = img.convert('LA')
+            gray.save(png)
         with png.open("rb") as file:
             header = file.read(24)
         if len(header) != 24 or header[:8] != b"\x89PNG\r\n\x1a\n" or header[12:16] != b"IHDR":
@@ -213,6 +223,7 @@ if __name__ == "__main__":
     parser.add_argument("--output", required=True)
     parser.add_argument("--mode", choices=("auto", "fast", "native"), default="auto")
     parser.add_argument("--width", type=int, default=1600)
+    parser.add_argument("--grayscale", action="store_true")
     parser.add_argument("--slide", type=int, default=1)
     parser.add_argument("--page")
     parser.add_argument("--region", nargs=4, type=float)

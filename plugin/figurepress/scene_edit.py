@@ -11,6 +11,7 @@ from layout import expand, root_items
 from composition import Sizing
 from render import render_figure
 from scene_schema import load_scene
+from scene import normalize
 from themes import scene_theme
 
 
@@ -44,13 +45,20 @@ def _patch(item, fields, original):
             item[name] = value
 
 
-def _expanded_items(scene, sources):
+def _expanded_items(scene, sources, origin, changes):
     theme = scene_theme(scene)
     sizing = Sizing(scene.get('defaults', {}), scene.get('overrides', {}), sources)
-    return {obj['id']: obj for raw in scene['items'] for _, obj in expand(raw, theme, sizing)}
+    items = {obj['id']: obj for raw in scene['items'] for _, obj in expand(raw, theme, sizing)}
+    # Only a direct annotation edit needs final, post-routing coordinates.
+    labels = {key+'-label' for key, item in items.items() if item['kind'] == 'line' and 'label' in item}
+    if labels and any(isinstance(c, dict) and c.get('id') in labels for c in changes):
+        for item in normalize(scene, origin)['items']:
+            if item['id'] in labels:
+                items[item['id']] = item
+    return items
 
 
-def _apply(scene, changes):
+def _apply(scene, changes, origin):
     if not isinstance(scene, dict):
         raise ValueError('source must be a JSON scene object')
     items = root_items(scene)
@@ -59,7 +67,7 @@ def _apply(scene, changes):
         raise ValueError('each scene object requires an id')
     roots = {obj['id']: obj for obj in items}
     sources = datasets(scene.get('datasets', {}))
-    expanded = _expanded_items(scene, sources)
+    expanded = _expanded_items(scene, sources, origin, changes)
     updated, writes, links = {}, [], {}
     moves = []
     layout_changed = False
@@ -67,6 +75,16 @@ def _apply(scene, changes):
         if not isinstance(change, dict):
             raise ValueError('each change must be an object')
         fields = change.copy()
+        if 'id' not in fields and 'dataset' in fields:
+            name = _text(fields.pop('dataset'), 'dataset')
+            if name not in sources or fields.keys() != {'data'}:
+                raise ValueError('a dataset edit needs an existing dataset and data')
+            # Keep source writes distinct from object IDs, but check both for conflicts together.
+            key = ('dataset', name)
+            links[key] = dict(dataset=name, role='series', count=len(sources[name]))
+            writes.append(dict(id=key, data=fields['data']))
+            updated[name] = None
+            continue
         ident = _text(fields.pop('id', None), 'id')
         if not fields or 'kind' in fields:
             raise ValueError('supply editable fields and keep the original kind')
@@ -94,7 +112,7 @@ def _apply(scene, changes):
     # A resized sibling or longer label moves the layout origin of a generated child.
     # Resolve absolute coordinates against the new geometry, in the original edit order.
     if moves and (layout_changed or writes):
-        expanded = _expanded_items(scene, datasets(scene.get('datasets', {})))
+        expanded = _expanded_items(scene, datasets(scene.get('datasets', {})), origin, changes)
     for ident, position in moves:
         if ident not in expanded:
             raise ValueError(f'unknown scene ID {ident!r} after layout')
@@ -127,7 +145,7 @@ def output_stem(output):
 def apply_revision(scene, origin, output, changes, formats, *, review=None):
     """Apply a diff to a loaded scene. An empty sync still produces the requested files."""
     stem = output_stem(output)
-    updated = _apply(scene, changes) if changes else []
+    updated = _apply(scene, changes, origin) if changes else []
     if origin != stem.parent:
         _rebase(scene, origin, stem.parent)
         for patch in scene.get('overrides', {}).values():

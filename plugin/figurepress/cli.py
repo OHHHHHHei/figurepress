@@ -87,6 +87,7 @@ def _command(parser, name):
         from quality import CHECKS, validate_figure
         parser.add_argument('source', type=Path, help='scene.json, .svg, .drawio or .pptx')
         parser.add_argument('--checks', choices=CHECKS, nargs='+')
+        parser.add_argument('--required-text', nargs='+', help='Phrases or conditions that must appear')
         parser.add_argument('--target-width-mm', type=float, help='Review the figure at its final width in millimetres')
         parser.add_argument('--limit', type=int, default=30)
         _page(parser)

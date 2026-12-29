@@ -2,6 +2,8 @@
 
 `search_references` 返回论文和预览链接，默认 3 条，最多 10 条。优先用关系和画幅筛选，只有确实需要找某种素材、术语或指定论文时才加 `query`。看图时提炼一句能迁移的安排，例如「固定样品次序，让标注跟随样品」。跳过与当前主张无关的色块、图标和模型结构。
 
+MCP 默认只返回文字和链接。只有需要比较画面时才传 `inline_preview:true`，此时会从图库下载前 3 条结果的原图，用 Pillow 缩至 720 × 420 像素以内。回复先给出检索结果，再附图。用从 1 开始的 `image_index` 对照，原索引有图注时可见 `caption` 摘要。单张图不可用时保留链接并给出 `preview_unavailable`。
+
 ## 看结构与视觉标注
 
 [CS Mechanism Diagrams](https://github.com/wengyuechuan/cs-mechanism-diagrams) 的[原始图例索引](https://github.com/wengyuechuan/cs-mechanism-diagrams/blob/main/metadata/figures.json)给出布局、风格、图号与页码。单独查这份索引，避免把该项目导入的主图库快照重复计入。

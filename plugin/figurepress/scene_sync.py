@@ -5,6 +5,7 @@ from pathlib import Path
 import math
 
 from native_scene import read_native
+from vector_path import commands
 from scene_edit import apply_revision, output_stem, write_revision
 from scene import normalize
 from scene_schema import load_scene, migrate_scene
@@ -12,7 +13,7 @@ from scene_schema import load_scene, migrate_scene
 
 # Only coordinates and display sizes can be rounded by the native file format.
 GEOMETRY = {'x', 'y', 'w', 'h', 'rotation', 'x1', 'y1', 'x2', 'y2', 'points', 'via', 'control',
-            'strokeWidth', 'fontSize'}
+            'strokeWidth', 'fontSize', 'radius', 'd'}
 TEXT_STYLE = {'fontFamily', 'fontSize', 'textColor', 'bold', 'italic', 'align'}
 SIZE_INPUTS = {'w', 'h', 'text', 'runs', 'data', 'fontSize', 'fontFamily', 'bold', 'italic'}
 EDITABLE = GEOMETRY | TEXT_STYLE | {
@@ -40,6 +41,8 @@ def _canonical_runs(value):
 
 def _same(field, a, b):
     if field in GEOMETRY:
+        if field == 'd' and a and b:
+            return _same('points', commands(a), commands(b))
         if isinstance(a, (int, float)) and isinstance(b, (int, float)):
             return math.isclose(a, b, rel_tol=0, abs_tol=.01)
         if isinstance(a, (list, tuple)) and isinstance(b, (list, tuple)):

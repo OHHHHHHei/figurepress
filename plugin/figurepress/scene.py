@@ -6,6 +6,7 @@ import re
 from pathlib import Path
 
 from fields import ROLES, STYLE, _bool, _text_runs, _fields, _list, _number, _point, _size, _text, is_guide
+from labels import connector_label, wrap_text
 from layout import canvas_size, expand, root_items
 from composition import Sizing
 from lanes import Lanes, allocate_ports
@@ -13,16 +14,17 @@ from data_bindings import datasets, materialize
 from routing import route
 from scene_schema import validate_version
 from themes import CLASSIC, scene_theme
+import vector_path
 
 
 SHAPES = {'rect', 'roundRect', 'ellipse', 'diamond'}
 BOXES = SHAPES | {'text', 'table', 'chart', 'image'}
-KINDS = BOXES | {'line', 'polyline'}
+KINDS = BOXES | {'line', 'polyline', 'path'}
 SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1)}
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
-    'rect': {'stack'},
-    'line': {'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route', 'bus', 'fromOffset', 'toOffset'},
+    'rect': {'stack'}, 'roundRect': {'radius'}, 'path': {'d', 'dashed'},
+    'line': {'label', 'labelOffset', 'labelPosition', 'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route', 'bus', 'fromOffset', 'toOffset'},
     'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
@@ -98,7 +100,7 @@ def _item(raw, defaults, base_dir, theme):
     if kind in SHAPES:
         allowed.add('dashed')
     if kind == 'text' or kind in SHAPES:
-        allowed.add('runs')
+        allowed.update(('runs', 'wrap'))
     if kind in BOXES:
         allowed |= {'x', 'y', 'w', 'h', 'rotation'}
     _fields(raw, allowed, kind)
@@ -107,6 +109,8 @@ def _item(raw, defaults, base_dir, theme):
         raise ValueError('id must be a nonempty, single-line identifier')
     item = {'id': ident, 'kind': kind, **_style({**defaults, **raw}, kind, theme),
             'text': _text(raw.get('text', ''), 'text')}
+    if 'wrap' in raw:
+        item['text'] = wrap_text({**defaults, **raw}).get('text', '')
     if 'role' in raw:
         role = raw['role']
         if role not in ROLES:
@@ -124,14 +128,28 @@ def _item(raw, defaults, base_dir, theme):
         if 'text' in raw and item['text'] != label:
             raise ValueError('text must match the concatenated runs')
         item['text'] = label
-    if item['text'] and kind in ('line', 'polyline', 'table', 'image'):
+    if item['text'] and kind in ('line', 'polyline', 'path', 'table', 'image'):
         raise ValueError(f'use a separate text object for a {kind} label')
     if kind in BOXES:
         item.update(x=_number(raw.get('x'), 'x'), y=_number(raw.get('y'), 'y'),
                     w=_size(raw.get('w'), 'w'), h=_size(raw.get('h'), 'h'))
         if 'rotation' in raw:
             item['rotation'] = _number(raw['rotation'], 'rotation') % 360
-    if kind == 'line':
+    if kind == 'roundRect' and 'radius' in raw:
+        radius = _number(raw['radius'], 'radius')
+        if not 0 <= radius <= min(item['w'], item['h'])/2:
+            raise ValueError('radius must be between zero and half the shorter side')
+        item['radius'] = radius
+    if kind == 'path':
+        ops = vector_path.commands(raw.get('d'))
+        if item['fill'] != 'none' and not vector_path.closed(ops):
+            raise ValueError('Close a filled path with Z')
+        item['d'] = vector_path.serialize(ops)
+    elif kind == 'line':
+        if 'label' in raw:
+            item.update({key: raw[key] for key in ('label', 'labelPosition', 'labelOffset') if key in raw})
+        elif 'labelOffset' in raw or 'labelPosition' in raw:
+            raise ValueError('labelOffset and labelPosition require a label')
         item['arrow'] = _bool(raw.get('arrow', False), 'arrow')
         if 'bus' in raw:
             item['bus'] = _text(raw['bus'], 'bus')
@@ -264,6 +282,21 @@ def _endpoints(line, objects):
         line[f'x{index+1}'], line[f'y{index+1}'] = port_position(target, side, line.get(end+'Offset', 0.5))
 
 
+def _override(primitive, overrides):
+    if overrides and primitive.get('id') in overrides:
+        patch = overrides[primitive['id']]
+        if not isinstance(patch, dict) or {'id', 'kind'} & patch.keys():
+            raise ValueError('overrides must keep id and kind')
+        primitive = {k: v for k, v in {**primitive, **patch}.items() if v is not None}
+        for axis in 'xy':
+            delta = 'd' + axis
+            if delta in primitive:
+                if axis not in primitive or axis in patch:
+                    raise ValueError(f'{delta} requires a positioned item without an absolute {axis} override')
+                primitive[axis] += _number(primitive.pop(delta), delta)
+    return primitive
+
+
 def normalize(scene, base_dir=None):
     _fields(scene, {'schemaVersion', 'width', 'height', 'items', 'background', 'defaults',
                     'snap', 'datasets', 'overrides', 'theme', 'palette'}, 'scene')
@@ -288,17 +321,7 @@ def normalize(scene, base_dir=None):
         try:
             local_groups = set()
             for parents, primitive in expand(raw, theme, sizing):
-                if overrides and primitive.get('id') in overrides:
-                    patch = overrides[primitive['id']]
-                    if not isinstance(patch, dict) or {'id', 'kind'} & patch.keys():
-                        raise ValueError('overrides must keep id and kind')
-                    primitive = {k: v for k, v in {**primitive, **patch}.items() if v is not None}
-                    for axis in 'xy':
-                        delta = 'd' + axis
-                        if delta in primitive:
-                            if axis not in primitive or axis in patch:
-                                raise ValueError(f'{delta} requires a positioned item without an absolute {axis} override')
-                            primitive[axis] += _number(primitive.pop(delta), delta)
+                primitive = _override(primitive, overrides)
                 primitive, link = materialize(primitive, sources)
                 item = _item(primitive, defaults, base, theme)
                 if link:
@@ -314,8 +337,6 @@ def normalize(scene, base_dir=None):
             groups.update(local_groups)
         except ValueError as exc:
             raise ValueError(f'items[{index}] ({raw.get("id", "?")}): {exc}') from exc
-    if overrides.keys() - objects.keys():
-        raise ValueError(f'unknown override IDs: {sorted(overrides.keys() - objects.keys())}')
     if 'snap' in scene:
         attach_ports(objects.values(), _size(scene['snap'], 'snap'))
     lines = [item for item in objects.values() if item['kind'] == 'line']
@@ -334,4 +355,26 @@ def normalize(scene, base_dir=None):
         for line in automatic:
             _endpoints(line, objects)
             route(line, obstacles, width, height, lanes)
-    return {'width': width, 'height': height, 'background': background, 'items': list(objects.values())}
+    labels = {}
+    for line in lines:
+        if 'label' not in line:
+            continue
+        raw_label = connector_label(line)
+        del line['label']
+        key = raw_label['id']
+        if key in objects or key in groups:
+            raise ValueError(f'duplicate label id {key!r}')
+        label = _item(_override(raw_label, overrides), defaults, base, theme)
+        if 'groups' in line:
+            label['groups'] = line['groups']
+        labels[key] = label
+    unknown = overrides.keys() - objects.keys() - labels.keys()
+    if unknown:
+        raise ValueError(f'unknown override IDs: {sorted(unknown)}')
+    # Keep each annotation next to its connector so native groups stay contiguous.
+    items = list(objects.values())
+    if labels:
+        items = [part for item in items for part in (item, labels.get(item['id']+'-label')) if part]
+    if not fixed_canvas and labels:
+        width, height = canvas_size(items)
+    return {'width': width, 'height': height, 'background': background, 'items': items}

@@ -3,6 +3,7 @@
 from bisect import bisect_left, bisect_right
 
 from groups import bounds
+from vector_path import visible_bounds
 
 
 def rect(obj, inset=0):
@@ -26,7 +27,9 @@ def outside_canvas(view):
     """Return IDs in drawing order, allowing native formats 0.01 px of rounding."""
     outside = []
     for item in view['items']:
-        if item['kind'] == 'line' and 'control' in item:
+        if item['kind'] == 'path':
+            left, top, right, bottom = visible_bounds(item['d'])
+        elif item['kind'] == 'line' and 'control' in item:
             cx, cy = item['control']
             left, right = _quadratic_span(item['x1'], cx, item['x2'])
             top, bottom = _quadratic_span(item['y1'], cy, item['y2'])

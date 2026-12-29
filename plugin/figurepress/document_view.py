@@ -10,6 +10,7 @@ from scene import SIDES
 def _box(obj, frame, kind):
     fmt = obj['style']
     return dict(id=obj['id'], kind=kind, **frame.box(obj['geometry']), text=obj.get('label', ''),
+                textColor=fmt.get('textColor', fmt.get('fontColor')),
                 stack=obj.get('stack'), role=obj.get('role'), fill=fmt.get('fill', fmt.get('fillColor')),
                 rotation=float(obj['geometry'].get('rotation', fmt.get('rotation', 0))),
                 runs=obj.get('runs', []), align=fmt.get('align', 'center'), fontSize=float(fmt.get('fontSize', 0))*frame.sy,
@@ -119,7 +120,7 @@ def drawio_view(cells, model, *, include_data=False):
         else:
             skipped.append(ident)
     scale = float(model.get('pageScale', 1))
-    return dict(width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
+    return dict(background=model.get('background', '#FFFFFF'), width=float(model.get('pageWidth', 850))*scale, height=float(model.get('pageHeight', 1100))*scale,
                 **(audit_data(objects) if include_data else {}),
                 items=list(items.values()), skipped=skipped)
 
@@ -129,8 +130,12 @@ def read_slide(path, slide, *, include_data=False):
     from pptx_data import audit_data
     with pptx.presentation(path) as (deck, paths, size):
         part = pptx.slide_path(paths, slide)
-        shapes = pptx.index_shapes(pptx.read_part(deck, part))
+        from pptx_format import paint_style
+        from xml_text import child
+        root = pptx.read_part(deck, part)
+        shapes = pptx.index_shapes(root)
         view = pptx_view(shapes, size)
+        view['background'] = paint_style(child(root, 'cSld', 'bg', 'bgPr')).get('fill')
         if include_data:
             view.update(audit_data(deck, part, shapes))
         return view

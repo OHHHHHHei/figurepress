@@ -8,6 +8,10 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 检查现有文件时，`render_preview` 会附上保存的预览，`preview_diff` 会在生成对照图后附上该图。二者也支持 `inline_preview:false`。场景缩略图能帮助检查构图，最终换行和手工编辑效果要看对应原生文件的预览。
 
+对比度检查取文字框自身的实色填充，透明框按绘制顺序取中心点下的实色或页面底色。图片、渐变、复杂轮廓和局部遮挡仍需看图。用 `render_preview` 的 `grayscale:true` 单独生成灰度 PNG，原文件保持原色，需要 Pillow。
+
+`validate_figure` 和三种场景生成工具接受 `required_text`。例如 `["T ≤ 2","T > 2"]` 会检查两个分支的条件。每个短语在单个标签内区分大小写与运算符，连续空白按一个空格匹配。缺失时 `missing_text` 报告 `expected`。命令行可用 `validate figure.json --required-text "T ≤ 2" "T > 2"`。图中的位置、条件与分支是否对应以及推论是否成立仍需对照原材料。
+
 ## 查找对象
 
 `inspect_pptx` 和 `inspect_drawio` 支持以下可选参数。默认返回所选页的完整对象。首次查找时优先使用关键词或精简列表，只对需要修改的对象读取完整样式。
@@ -30,6 +34,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 | 检查项 | 含义 |
 |---|---|
+| `low_contrast` | 可测文字与实色背景的亮度对比低于 3∶1，报告对比值和两种颜色 |
 | `outside_canvas` | 对象或路径超出页面 |
 | `text_overflow` | 估计文字超出文字框或表格单元格。场景和 PPTX 表格返回从 1 开始的 `row`、`column`，draw.io 返回单元格 ID |
 | `dataset_mismatch` | 同一页显式绑定的类别或数值不一致。核对 `dataset`、`index`、`field` 和 `copies`，PPTX 的 `/xlsx` 表示内嵌工作表 |

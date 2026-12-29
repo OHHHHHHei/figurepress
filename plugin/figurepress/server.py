@@ -15,6 +15,7 @@ INSTRUCTIONS = (
     'Give the key evidence the clearest space: show a mechanism in action, align comparable objects, '
     'or plot observations on a common scale. Preserve uncertainty. Leave unsupported claims out. '
     'Use color for identity or emphasis and retain existing conventions on edits. '
+    'When composition is unclear, compare a few references with inline_preview and reuse one spatial idea. '
     'Inspect the returned scene image for the intended reading, legibility and routes. '
     'Fix local problems together, or recompose if the main evidence is hard to find.'
 )
@@ -31,7 +32,9 @@ OUTPUT = {'type': 'string', 'description': 'Absolute output filename stem. Exten
 INLINE = {'type': 'boolean', 'description': 'Include a PNG in the MCP response when available. Defaults to true.'}
 PRINT_WIDTH = {'type': 'number', 'exclusiveMinimum': 0,
                'description': 'Known final width in mm. Include print legibility and hierarchy checks.'}
-REVIEW = {'inline_preview': INLINE, 'target_width_mm': PRINT_WIDTH}
+REQUIRED_TEXT = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
+                 'description': 'Exact phrases or conditions from the source to check within single labels.'}
+REVIEW = {'inline_preview': INLINE, 'target_width_mm': PRINT_WIDTH, 'required_text': REQUIRED_TEXT}
 SCENE = {
     'type': 'object',
     'description': (
@@ -39,7 +42,10 @@ SCENE = {
         'to fit the canvas to content. For mixed modules use kind "group", layout "row" or "column", '
         'items, gap and align (start/center/end). In this layout labels can omit x,y,w,h. '
         'For labeled pipeline or graph nodes use fit:true. For a branching graph set layout:"layered". '
-        'Explicit boxes use x,y,w,h. Bind a line with from and to IDs. '
+        'Explicit boxes use x,y,w,h. Use wrap:true for plain labels, radius for roundRect. Bind lines with '
+        'from and to IDs and add a label. Use path with d (absolute M/L/Q/C/Z) for editable contours. '
+        'Use linePlot with series [{name, dataset or values, lower?, upper?}] and optional xValues, '
+        'yDomain, xLabel and yLabel. A legend can also stand alone with entries [{name, stroke, dashed}]. '
         'Other compact kinds include matrix, distribution, repeat, neuralNetwork, featureMap, attention. '
         'Use role panel, junction, annotation or accent when relevant. Optional snap and shared datasets. '
         'Optional palette: mono, focus, paired, categorical, sequential, diverging or a gallery ID ($a, $b, ...).'
@@ -79,8 +85,9 @@ TOOLS = [
          'offset': {'type': 'integer', 'minimum': 0},
          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10},
      }, [])},
-    {'name': 'search_references', 'description': 'Find example figure links by composition. Downloads a public GitHub index on first use or refresh. Searches locally. Does not download images.',
+    {'name': 'search_references', 'description': 'Find references by composition. Searches a cached public index locally. Set inline_preview=true to fetch up to three thumbnails and compare layouts.',
      'inputSchema': schema({
+         'inline_preview': {'type': 'boolean', 'default': False},
          'source': {'enum': list(SOURCES), 'description': 'gallery (default) or mechanisms.'},
          'query': {'type': 'string', 'description': 'Optional words in the title or caption.'},
          'pattern': {'enum': list(PATTERNS), 'description': 'Gallery figure type.'},
@@ -104,14 +111,16 @@ TOOLS = [
         'mechanism or evidence. Use shared positions and restrained emphasis. Check the returned scene '
         'preview and layout warnings before delivery.'),
      'inputSchema': schema({'scene': SCENE, 'scene_path': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW}, ['output'])},
-    {'name': 'edit_scene', 'description': 'Patch a source scene JSON by ID and write updated JSON plus selected outputs. Use dx/dy for relative moves, text or style fields, and data for linked values.',
+    {'name': 'edit_scene', 'description': 'Patch a source scene JSON by ID and write updated JSON plus selected outputs. Use dx/dy for relative moves, text or style fields, and data for linked values. Use dataset plus data to revise a named series directly.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW,
                             'changes': {'type': 'array', 'minItems': 1, 'items': {
                                 'type': 'object', 'properties': {
-                                    'id': {'type': 'string'}, 'data': SHAPE['data'], 'text': {'type': 'string'},
+                                    'id': {'type': 'string'}, 'dataset': {'type': 'string'},
+                                    'data': SHAPE['data'], 'text': {'type': 'string'},
                                     'runs': LABEL['runs'], 'fill': {'type': 'string'}, 'stroke': {'type': 'string'},
                                     **{key: {'type': 'number'} for key in ('x', 'y', 'dx', 'dy', 'w', 'h', 'fontSize')}},
-                                'required': ['id'], 'additionalProperties': True}}}, ['source', 'output', 'changes'])},
+                                'anyOf': [{'required': ['id']}, {'required': ['dataset', 'data']}],
+                                'additionalProperties': True}}}, ['source', 'output', 'changes'])},
     {'name': 'render_svg_reference', 'description': 'Read a supported local SVG reference directly into editable objects and write the requested files.',
      'inputSchema': schema({'source': PATH, 'output': OUTPUT, 'formats': FORMATS, **REVIEW}, ['source', 'output'])},
     {'name': 'inspect_drawio', 'description': 'Read an existing native draw.io document and list pages, cells, labels, geometry, and edge terminals.',
@@ -126,13 +135,14 @@ TOOLS = [
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
     {'name': 'validate_figure', 'description': 'Check layout, data, fonts and paths. Supply target_width_mm for print legibility and visual hierarchy suggestions. Read only.',
      'inputSchema': schema({'scene': {'type': 'object'}, 'scene_path': PATH, 'source': PATH, 'slide': SLIDE,
-                            'target_width_mm': PRINT_WIDTH,
+                            'target_width_mm': PRINT_WIDTH, 'required_text': REQUIRED_TEXT,
                             'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
     {'name': 'render_preview', 'description': 'Fast JSON/SVG previews use in-process resvg. Native PPTX/draw.io previews reflect saved edits. Width applies before ids or region cropping.',
      'inputSchema': schema({'source': PATH, 'output': PATH, 'inline_preview': INLINE, 'mode': {'enum': ['auto', 'fast', 'native']},
                             'width': {'type': 'integer', 'minimum': 1},
+                            'grayscale': {'type': 'boolean', 'description': 'Check the figure without color. Requires Pillow.'},
                             'slide': SLIDE, 'page': PAGE, 'ids': IDS, 'padding': {'type': 'number', 'minimum': 0},
                             'region': {'type': 'array', 'items': {'type': 'number'}, 'minItems': 4, 'maxItems': 4}},
                            ['source', 'output'])},
@@ -229,15 +239,21 @@ def call_tool(name, args, *, review=None):
 def _tool_content(name, arguments):
     """Keep JSON first for text clients and append image content only for visual tools."""
     args = dict(arguments)
-    inline = args.pop('inline_preview', True)
+    inline = args.pop('inline_preview', name != 'search_references')
     if type(inline) is not bool:
         raise ValueError('inline_preview must be true or false')
     review = None
     if name in ('render_figure', 'render_svg_reference', 'edit_scene'):
         from mcp_review import SceneReview
-        review = SceneReview(inline, args.pop('target_width_mm', None))
+        review = SceneReview(inline, args.pop('target_width_mm', None), args.pop('required_text', None))
     data = call_tool(name, args, review=review.inspect if review else None)
-    content = [{'type': 'text', 'text': json.dumps(data, ensure_ascii=False, separators=(',', ':'))}]
+    content = []
+    if name == 'search_references' and inline:
+        from mcp_review import image_block
+        from reference_search import reference_previews
+        for row, image in reference_previews(data):
+            content.append(image_block(image))
+            row['image_index'] = len(content)
     png = review.png if review else None
     if inline and name in ('render_preview', 'preview_diff'):
         path = data.get('output') or data.get('comparison')
@@ -246,7 +262,8 @@ def _tool_content(name, arguments):
     if png:
         from mcp_review import image_block
         content.append(image_block(png))
-    return content
+    summary = json.dumps(data, ensure_ascii=False, separators=(',', ':'))
+    return [{'type': 'text', 'text': summary}, *content]
 
 
 def rpc_error(ident, code, message):

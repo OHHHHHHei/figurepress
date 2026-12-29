@@ -5,6 +5,7 @@ from io import BytesIO
 from zipfile import ZIP_DEFLATED, ZIP_STORED, ZipFile
 
 from groups import tree
+import vector_path
 from pptx_routes import extension
 from scene import line_points
 
@@ -121,6 +122,8 @@ def _text_body(text, item, tag='p:txBody'):
 
 def _object_extension(item):
     attrs = dict(item.get('binding', {}))
+    if item['kind'] in ('path', 'polyline'):
+        attrs['sceneKind'] = item['kind']
     if item.get('stack'):
         attrs['stack'] = item['stack']
     if item.get('role'):
@@ -149,6 +152,20 @@ def _shape(ident, item, geometry, transform, fill, extra=''):
 
 def _preset(name):
     return f'<a:prstGeom prst="{name}"><a:avLst/></a:prstGeom>'
+
+
+def _vector_shape(ident, item):
+    xs, ys = zip(*vector_path.vertices(item['d']))
+    left, top = min(xs), min(ys)
+    w, h = max(xs)-left or 1, max(ys)-top or 1
+    commands = []
+    for op, points in vector_path.commands(item['d']):
+        name = vector_path.DRAWINGML[op]
+        coords = ''.join(f'<a:pt x="{_emu(x-left)}" y="{_emu(y-top)}"/>' for x, y in points)
+        commands.append(f'<a:{name}>{coords}</a:{name}>')
+    geom = (f'<a:custGeom><a:pathLst><a:path w="{_emu(w)}" h="{_emu(h)}">'
+            f'{"".join(commands)}</a:path></a:pathLst></a:custGeom>')
+    return _shape(ident, item, geom, _transform(left, top, w, h), item['fill'])
 
 
 def _freeform(ident, item, identifiers):
@@ -357,7 +374,14 @@ def pptx_bytes(scene: dict) -> bytes:
         ident = identifiers[item['id']][0]
         if kind in ('rect', 'roundRect', 'ellipse', 'diamond', 'text'):
             preset = 'rect' if kind == 'text' else kind
-            shape = _shape(ident, item, _preset(preset), _box(item), item['fill'])
+            geometry = _preset(preset)
+            if 'radius' in item:
+                adjustment = round(100000 * item['radius'] / min(item['w'], item['h']))
+                geometry = (f'<a:prstGeom prst="roundRect"><a:avLst><a:gd name="adj" '
+                            f'fmla="val {adjustment}"/></a:avLst></a:prstGeom>')
+            shape = _shape(ident, item, geometry, _box(item), item['fill'])
+        elif kind == 'path':
+            shape = _vector_shape(ident, item)
         elif kind == 'line' and not {'control', 'via', 'route', 'bus', 'fromOffset', 'toOffset'} & item.keys():
             shape = _connector(ident, item, identifiers)
         elif kind in ('line', 'polyline'):

@@ -4,6 +4,7 @@ from dataclasses import dataclass
 from itertools import groupby
 from math import cos, radians, sin
 
+import vector_path
 from fields import _list, _number, _point, _text
 
 
@@ -46,6 +47,8 @@ def translate(item, prefix, dx, dy):
         px, py = _point(value, 'point')
         return [px+dx, py+dy]
 
+    if item.get('kind') == 'path':
+        item['d'] = vector_path.transform(item.get('d'), dx, dy)
     for key in ('points', 'via'):
         if key in item:
             item[key] = [move(p) for p in _list(item[key], key)]
@@ -56,7 +59,9 @@ def translate(item, prefix, dx, dy):
 
 def bounds(item):
     """Return the shape frame or the bounding box of an editable path, including handles."""
-    if 'points' in item:
+    if item.get('kind') == 'path':
+        points = vector_path.vertices(item['d'])
+    elif 'points' in item:
         points = item['points']
     elif item['kind'] == 'line':
         points = [(item['x1'], item['y1']), (item['x2'], item['y2']), *item.get('via', [])]
