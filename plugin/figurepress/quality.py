@@ -9,7 +9,7 @@ from data_bindings import disagreements, imported_plots, plot_notice
 from spatial import BoxIndex, outside_canvas, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
 from scene_schema import load_scene
-from readability import check_contrast, check_phrases, required_phrases
+from readability import check_contrast, check_labels, check_phrases, label_expectations, required_phrases
 from lanes import Lanes
 from routing import crosses
 from scene import line_points, normalize, port_position
@@ -17,7 +17,7 @@ from scene import line_points, normalize, port_position
 
 DEFAULT_CHECKS = ('low_contrast', 'edge_overlap', 'missing_glyph', 'outside_canvas', 'missing_font', 'text_overflow', 'overlap',
                   'edge_crossing', 'detached_endpoint', 'misalignment', 'uneven_spacing', 'dataset_mismatch')
-CHECKS = DEFAULT_CHECKS + PAPER_CHECKS + ('missing_text',)
+CHECKS = DEFAULT_CHECKS + PAPER_CHECKS + ('missing_text', 'label_mismatch')
 
 
 def _segments(item):
@@ -125,6 +125,8 @@ def _edges(items, boxes, index, enabled, report):
         for node in index.near(edge):
             if node['id'] in (edge.get('from'), edge.get('to')) or min(node['w'], node['h']) <= 2:
                 continue
+            if node.get('plot_band') and node['plot_band'] == edge.get('bus'):
+                continue
             if path is None:
                 path = _segments(edge)
             rect = _rect(node, 1)
@@ -158,10 +160,11 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
 
 
 def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30,
-                    target_width_mm=None, required_text=None):
+                    target_width_mm=None, required_text=None, expected_labels=None):
     if type(limit) is not int or limit < 1:
         raise ValueError('limit must be a positive integer')
     phrases = required_phrases(required_text)
+    labels = label_expectations(expected_labels)
     defaults = DEFAULT_CHECKS if target_width_mm is None else DEFAULT_CHECKS + PAPER_CHECKS
     enabled = set(defaults) if checks is None else {_text(c, 'check') for c in _list(checks, 'checks')}
     if enabled - set(CHECKS):
@@ -172,15 +175,30 @@ def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=N
         enabled.add('missing_text')
     elif 'missing_text' in enabled:
         raise ValueError('missing_text requires required_text')
+    if labels:
+        enabled.add('label_mismatch')
+    elif 'label_mismatch' in enabled:
+        raise ValueError('label_mismatch requires expected_labels')
     view = _load_view(scene, scene_path, source, slide, page, 'dataset_mismatch' in enabled)
-    return check_view(view, enabled, limit, target_width_mm, phrases)
+    return check_view(view, enabled, limit, target_width_mm, phrases, labels)
 
 
-def check_view(view, enabled, limit, target_width_mm=None, phrases=()):
+def _obstacle(box):
+    # The bounding box of an open draw.io stroke can cover an entire device.
+    # Preserve labelled, closed and unrecognized stencils as obstacles.
+    if is_guide(box):
+        return False
+    outline = box.get('outline')
+    if box['kind'] == 'stencil' and not box.get('text') and outline and outline['kind'] == 'path':
+        return outline['d'].endswith('Z')
+    return True
+
+
+def check_view(view, enabled, limit, target_width_mm=None, phrases=(), labels=None):
     """Check a resolved view without repeating layout, routing or asset loading."""
     boxes = {b['id']: b for b in view['items'] if 'w' in b and b['kind'] not in ('group', 'freeform')}
     # Keep all terminal geometry, but let connectors pass through decorative guides.
-    visible = {key: box for key, box in boxes.items() if not is_guide(box)}
+    visible = {key: box for key, box in boxes.items() if _obstacle(box)}
     issues, counts = [], Counter()
 
     def report(code, objects, suggestion, **detail):
@@ -189,6 +207,8 @@ def check_view(view, enabled, limit, target_width_mm=None, phrases=()):
             if len(issues) < limit:
                 issues.append(dict(code=code, ids=[o['id'] for o in objects], suggestion=suggestion, **detail))
 
+    if labels:
+        check_labels(view['items'], labels, report)
     if phrases:
         check_phrases(view['items'], phrases, report)
     if 'low_contrast' in enabled:

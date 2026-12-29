@@ -6,7 +6,7 @@ import sys
 
 from render import FORMATS as OUTPUT_FORMATS, render_figure, render_file
 from api import normalize_formats, validate_tool_arguments
-from reference_search import PATTERNS, SOURCES, search_references
+from reference_search import PATTERNS, SOURCES, STUDIES, search_references
 from themes import list_palettes
 
 
@@ -15,9 +15,10 @@ INSTRUCTIONS = (
     'Give the key evidence the clearest space: show a mechanism in action, align comparable objects, '
     'or plot observations on a common scale. Preserve uncertainty. Leave unsupported claims out. '
     'Use color for identity or emphasis and retain existing conventions on edits. '
-    'When composition is unclear, compare a few references with inline_preview and reuse one spatial idea. '
-    'Inspect the returned scene image for the intended reading, legibility and routes. '
-    'Fix local problems together, or recompose if the main evidence is hard to find.'
+    'For a new paper design, inspect real publication images via search_references with inline_preview=true, '
+    'or use supplied references. Borrow one way of directing attention and check it against the paper image '
+    'when reviewing the rendered preview. Mention unavailable images. Verify each depicted decision against '
+    'its condition, including boundary cases. Fix local errors or recompose once if the evidence is buried.'
 )
 
 
@@ -34,7 +35,11 @@ PRINT_WIDTH = {'type': 'number', 'exclusiveMinimum': 0,
                'description': 'Known final width in mm. Include print legibility and hierarchy checks.'}
 REQUIRED_TEXT = {'type': 'array', 'items': {'type': 'string'}, 'minItems': 1,
                  'description': 'Exact phrases or conditions from the source to check within single labels.'}
-REVIEW = {'inline_preview': INLINE, 'target_width_mm': PRINT_WIDTH, 'required_text': REQUIRED_TEXT}
+EVIDENCE = {'required_text': REQUIRED_TEXT, 'expected_labels': {
+    'type': 'object', 'additionalProperties': {'type': 'string'}, 'minProperties': 1,
+    'description': 'Map object IDs to exact labels from source material to catch misplaced values.',
+}}
+REVIEW = {'inline_preview': INLINE, 'target_width_mm': PRINT_WIDTH, **EVIDENCE}
 SCENE = {
     'type': 'object',
     'description': (
@@ -90,6 +95,7 @@ TOOLS = [
          'inline_preview': {'type': 'boolean', 'default': False},
          'source': {'enum': list(SOURCES), 'description': 'gallery (default) or mechanisms.'},
          'query': {'type': 'string', 'description': 'Optional words in the title or caption.'},
+         'study': {'enum': list(STUDIES), 'description': 'Built-in gallery pair with visual notes. Compare what survives (selection), what connects (paths) or what changes (comparison). Omit refresh.'},
          'pattern': {'enum': list(PATTERNS), 'description': 'Gallery figure type.'},
          'layout': {'type': 'string', 'description': 'Mechanisms layout code L01–L11.'},
          'visual': {'type': 'string', 'description': 'Mechanisms style code V01–V06.'},
@@ -135,7 +141,7 @@ TOOLS = [
                             'changes': {'type': 'array', 'items': PPTX_CHANGE, 'minItems': 1}}, ['source', 'output', 'changes'])},
     {'name': 'validate_figure', 'description': 'Check layout, data, fonts and paths. Supply target_width_mm for print legibility and visual hierarchy suggestions. Read only.',
      'inputSchema': schema({'scene': {'type': 'object'}, 'scene_path': PATH, 'source': PATH, 'slide': SLIDE,
-                            'target_width_mm': PRINT_WIDTH, 'required_text': REQUIRED_TEXT,
+                            'target_width_mm': PRINT_WIDTH, **EVIDENCE,
                             'page': PAGE, 'checks': IDS, 'limit': {'type': 'integer', 'minimum': 1}}, [])},
     {'name': 'export_document_pdf', 'description': 'Export every page or slide of a saved .drawio or .pptx document to a PDF at the specified file path.',
      'inputSchema': schema({'source': PATH, 'output': PATH}, ['source', 'output'])},
@@ -245,7 +251,8 @@ def _tool_content(name, arguments):
     review = None
     if name in ('render_figure', 'render_svg_reference', 'edit_scene'):
         from mcp_review import SceneReview
-        review = SceneReview(inline, args.pop('target_width_mm', None), args.pop('required_text', None))
+        review = SceneReview(inline, args.pop('target_width_mm', None),
+                             **{key: args.pop(key) for key in EVIDENCE if key in args})
     data = call_tool(name, args, review=review.inspect if review else None)
     content = []
     if name == 'search_references' and inline:

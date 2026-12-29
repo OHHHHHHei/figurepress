@@ -12,6 +12,16 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 `validate_figure` 和三种场景生成工具接受 `required_text`。例如 `["T ≤ 2","T > 2"]` 会检查两个分支的条件。每个短语在单个标签内区分大小写与运算符，连续空白按一个空格匹配。缺失时 `missing_text` 报告 `expected`。命令行可用 `validate figure.json --required-text "T ≤ 2" "T > 2"`。图中的位置、条件与分支是否对应以及推论是否成立仍需对照原材料。
 
+### 核对数值属于谁
+
+`expected_labels` 把对象 ID 映射到来自材料的完整标签。它与 `required_text` 可同时传给上述工具。场景展开后用完整 ID，检查原生文件时先用 inspect 获取本页实际 ID。检查单个文字框或形状的标签。场景里的 `line.label` 展开为独立文字框，例如连线 `e` 的标注用 `{"e-label":"T ≤ 2"}` 核对。大小写、运算符和小数位有意义，换行空白按上面的短语规则处理。缺少对象或内容不符报 `label_mismatch`。
+
+```sh
+python3 plugin/figurepress/cli.py validate examples/edge-filter.json --expected-labels '{"before-a-weight":"0.12","before-b-weight":"0.74"}'
+```
+
+核对值应独立取自原始材料。即便两个数字都出现在图中，位置互换也应报错。再看图核对条件。阈值为 ≥ 0.30 时，A、D 的边应消失，B、C 的边应保留，恰好等于 0.30 也应保留。文字匹配无法判断连线是否表达这个规则。
+
 ## 查找对象
 
 `inspect_pptx` 和 `inspect_drawio` 支持以下可选参数。默认返回所选页的完整对象。首次查找时优先使用关键词或精简列表，只对需要修改的对象读取完整样式。

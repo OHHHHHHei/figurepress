@@ -80,6 +80,23 @@ class PaletteTests(unittest.TestCase):
 
 
 class ReferenceTests(unittest.TestCase):
+    def test_pairs_offer_paper_evidence_without_downloading_the_full_index(self):
+        with patch('urllib.request.urlopen', side_effect=AssertionError('unexpected network access')):
+            papers = set()
+            for study in reference_search.STUDIES:
+                rows = call_tool('search_references', {'study': study})['results']
+                self.assertEqual(len(rows), 2)
+                for row in rows:
+                    self.assertTrue(row['figure'] and row['venue'] and row['year'])
+                    self.assertTrue(row['question'] and row['observe'] and row['avoid'])
+                    self.assertIn('topconf-paper-figure-gallery/blob/main/images/', row['preview'])
+                    papers.add(row['paper'])
+            self.assertEqual(len(papers), 6)
+            for args in (dict(study='unknown'), dict(study='paths', source='mechanisms'),
+                         dict(study='paths', refresh=True)):
+                with self.assertRaisesRegex(ValueError, 'study'):
+                    reference_search.search_references(**args)
+
     def test_cache_keeps_search_terms_local_and_ranks_by_ratio(self):
         rows = [dict(id=str(n), w=n, h=100, image='images/a b.jpg', title='A short example',
                      paper='https://example.org', pattern='pipeline') for n in (150, 199, 300)]

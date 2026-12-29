@@ -45,6 +45,25 @@ class MCPReviewTests(unittest.TestCase):
         with self.assertRaises(ValueError):
             normalize_formats(['unknown'])
 
+    def test_swapped_labels_pass_global_search_but_fail_id_checks(self):
+        scene = json.loads((ROOT / 'examples/edge-filter.json').read_text())
+        expected = {'before-a-weight': '0.12', 'before-b-weight': '0.74'}
+        args = dict(scene=scene, required_text=list(expected.values()), expected_labels=expected)
+        result = call('validate_figure', **args, checks=['label_mismatch'])
+        self.assertEqual(json.loads(result['content'][0]['text'])['counts'], {})
+        scene['overrides'] = {key: {'text': value} for key, value in zip(expected, reversed(list(expected.values())))}
+        result = call('render_figure', **args, output=self.stem, formats=['drawio'], inline_preview=False)
+        review = json.loads(result['content'][0]['text'])['review']
+        self.assertEqual(review['counts'], {'label_mismatch': 2})
+        self.assertEqual(review['issues'][0]['ids'], ['before-a-weight'])
+        self.assertEqual(review['issues'][0]['actual'], '0.74')
+        native = str(self.folder / 'figure.drawio')
+        result = call('validate_figure', source=native, expected_labels={'n-before-a-weight': '0.74', 'lost': 'B'})
+        issues = json.loads(result['content'][0]['text'])['issues']
+        self.assertEqual([item['ids'] for item in issues if item['code'] == 'label_mismatch'], [['lost']])
+        for bad in ([], {}, {'name': 0.12}, {'name': ' '}):
+            self.assertTrue(call('validate_figure', scene=scene, expected_labels=bad)['isError'])
+
     def test_optional_reference_images_keep_result_order_and_metadata(self):
         rows = [dict(id=str(i), title='Example', paper='paper', image=f'{i}.png',
                      pattern='conceptual', w=100, h=100) for i in range(5)]

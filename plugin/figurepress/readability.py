@@ -17,6 +17,28 @@ def required_phrases(values):
     return tuple(dict.fromkeys(phrases))
 
 
+def label_expectations(values):
+    if values is None:
+        return {}
+    if not isinstance(values, dict) or not values:
+        raise ValueError('expected_labels must map object IDs to labels')
+    for ident, label in values.items():
+        if not _text(ident, 'object ID').strip() or not _text(label, 'expected label').strip():
+            raise ValueError('expected_labels IDs and labels cannot be blank')
+    return values
+
+
+def check_labels(items, expected, report):
+    """Check the assignment as well as the value. IDs are local to the supplied view."""
+    by_id = {item['id']: item for item in items}
+    for ident, label in expected.items():
+        item = by_id.get(ident, {})
+        actual = item.get('text') or item.get('label')
+        if not actual or _phrase(actual) != _phrase(label):
+            report('label_mismatch', [{'id': ident}], 'Check the source value and object ID.',
+                   expected=label, actual=actual)
+
+
 def _labels(items):
     for item in items:
         if item['kind'] == 'table':

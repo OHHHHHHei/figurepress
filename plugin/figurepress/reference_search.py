@@ -15,6 +15,8 @@ SOURCES = {
     'mechanisms': ('wengyuechuan/cs-mechanism-diagrams', 'metadata/figures.json'),
 }
 PATTERNS = ('conceptual', 'architecture', 'teaser', 'pipeline', 'framework', 'taxonomy')
+STUDIES = ('selection', 'paths', 'comparison')
+STUDY_FILE = Path(__file__).parent / 'skills/draw-research-figure/references/studies.json'
 CACHE = Path.home() / '.cache' / 'figurepress'
 
 
@@ -49,8 +51,13 @@ def _reference(row, source):
     result = dict(id=row['id'], title=row['title'], paper=paper,
                   preview=f'https://github.com/{repo}/blob/main/{quote(image)}',
                   aspect_ratio=round(_ratio(row), 3))
+    for key in ('venue', 'year', 'question', 'observe', 'avoid'):
+        if key in row:
+            result[key] = row[key]
     if source == 'gallery':
         result.update(pattern=row['pattern'])
+        if 'figure_number' in row:
+            result['figure'] = row['figure_number']
     else:
         result.update(layout=row['layout_style'], visual=row['visual_style'], figure=row['figure_number'])
         if row.get('caption'):
@@ -61,7 +68,7 @@ def _reference(row, source):
 
 
 def search_references(*, source='gallery', query='', pattern=None, layout=None, visual=None,
-                      aspect_ratio=None, limit=3, refresh=False):
+                      aspect_ratio=None, limit=3, refresh=False, study=None):
     """Return a few candidates, ordered by relative distance to the target width/height."""
     if not isinstance(source, str) or source not in SOURCES:
         raise ValueError('source must be gallery or mechanisms')
@@ -76,7 +83,12 @@ def search_references(*, source='gallery', query='', pattern=None, layout=None, 
     if aspect_ratio is not None:
         _size(aspect_ratio, 'aspect_ratio')
     terms = _text(query, 'query').casefold().split()
-    rows = _index(source, refresh)
+    if study is None:
+        rows = _index(source, refresh)
+    else:
+        if study not in STUDIES or source != 'gallery' or refresh:
+            raise ValueError('study requires a known built-in gallery pair without refresh')
+        rows = json.loads(STUDY_FILE.read_text(encoding='utf-8'))[study]
     matches = []
     for row in rows:
         if pattern and row['pattern'] != pattern:

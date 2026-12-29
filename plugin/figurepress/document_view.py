@@ -105,9 +105,14 @@ def drawio_view(cells, model, *, include_data=False):
             if 'text' in cells[ident][1].get('style', '').split(';'):
                 kind = 'text'
             box = _box(obj, frame(obj['parent']), kind)
-            if kind == 'stencil' and box['fill'] not in (None, 'none'):
+            if kind == 'stencil':
                 try:
                     box['outline'] = read_stencil(dict(obj, geometry=box), cells[ident][1])
+                    # Generated interval polygons live in the plot's group alongside its traces.
+                    if obj.get('scene_kind') == 'polyline' and not box['text']:
+                        owner, _, index = obj.get('scene_id', '').rpartition('-band-')
+                        if index.isdigit() and owner == objects.get(obj['parent'], {}).get('scene_id'):
+                            box['plot_band'] = owner
                 except (ValueError, KeyError, IndexError):
                     box['outline'] = None
             items[ident] = box
