@@ -20,7 +20,7 @@ from quality import validate_figure
 from render import render_figure
 from scene import normalize
 from scene_edit import edit_scene
-from scene_sync import inspect_changes, sync_scene
+from scene_sync import inspect_changes, sync_scene, write_imported_scene
 from svg_import import scene_from_svg
 from vector_path import commands
 
@@ -107,6 +107,15 @@ class ScientificFigures(unittest.TestCase):
         result = edit_scene(self.source, self.root / 'edited', [dict(id='contour', dx=7, dy=9)], ['svg'])
         item, = json.loads(Path(result['files']['json']).read_text())['items']
         self.assertEqual(item['d'], 'M 7 9 Q 12 9 17 19')
+
+    def test_concave_gap_uses_the_page_color_in_all_formats(self):
+        scene = dict(width=250, height=220, items=[
+            dict(kind='path', id='L', d='M10 10 L55 10 L55 140 L225 140 L225 190 L10 190 Z', fill='#102030'),
+            dict(kind='text', id='gap', x=75, y=28, w=122, h=50, text='Gap', textColor='#FFFFFF')])
+        for source in self.round_trip(scene).values():
+            report = validate_figure(source=source, checks=['low_contrast'])
+            self.assertEqual(report['counts'], {'low_contrast': 1})
+            self.assertEqual(report['issues'][0]['background'], '#FFFFFF')
 
     def test_rejects_ambiguous_or_incomplete_paths(self):
         for d in ('M0 0 H10 Z', 'M0 1 C3 4Z', 'M0 0 L4 5 M3 3 L4 4Z', 'M0 0 Q 2 1 4 3'):
@@ -200,6 +209,22 @@ class ScientificFigures(unittest.TestCase):
                 self.assertEqual(revision['issues'], [])
                 self.assertEqual(len(revision['changes']), 2)
                 self.assertFalse(inspect_changes(revision['files']['json'], dest)['changes'])
+
+    def test_reimport_cannot_decouple_a_table_from_its_static_trace(self):
+        scene = dict(width=540, height=500, datasets={'obs': dict(labels=['A', 'B', 'C'], values=[2, 4, 6])},
+                     items=[dict(kind='linePlot', id='plot', series=[dict(name='Test', dataset='obs')]),
+                            dict(kind='table', id='table', x=12, y=310, w=280, h=160, dataset='obs')])
+        for fmt, path in render_figure(scene, self.root / 'original', ['pptx', 'drawio'])['files'].items():
+            result = write_imported_scene(path, self.root / 'flat', [fmt])
+            source = result['files']['json']
+            for args in (dict(scene_path=source), dict(source=result['files'][fmt])):
+                report = validate_figure(**args, checks=['dataset_mismatch'])
+                self.assertEqual(report['data_status'], 'unverifiable')
+            for target in (dict(id='table'), dict(dataset='obs')):
+                change = dict(target, data=[dict(index=2, value=9)])
+                with self.assertRaisesRegex(ValueError, 'edit_scene'):
+                    edit_scene(source, self.root / 'bad', [change], ['svg'])
+            self.assertFalse((self.root / 'bad.json').exists())
 
     def test_worked_example_matches_window_calculation(self):
         scene = json.loads((ROOT / 'examples' / 'moving-average.json').read_text())

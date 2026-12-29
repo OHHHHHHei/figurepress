@@ -62,6 +62,8 @@ class NativePage:
             for field in ('stack', 'role'):
                 if obj.get(field):
                     item[field] = obj[field]
+            if obj.get('plot_dataset') and item['kind'] == 'line':
+                item['plotDataset'] = obj['plot_dataset']
             if obj.get('binding'):
                 self._collect(item, obj['binding'])
             self.objects[ident] = obj.get('parent'), item

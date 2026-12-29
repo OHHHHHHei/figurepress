@@ -5,7 +5,7 @@ import math
 
 from fields import _list, _text, is_guide
 from paper_review import PAPER_CHECKS, review_paper
-from data_bindings import disagreements
+from data_bindings import disagreements, imported_plots, plot_notice
 from spatial import BoxIndex, outside_canvas, rect as _rect
 from text_checks import missing_glyphs, check_text, installed_fonts as _fonts
 from scene_schema import load_scene
@@ -147,10 +147,14 @@ def _load_view(scene, scene_path, source, slide, page, include_data):
     if source is not None:
         from document_view import document_view
         return document_view(source, slide=slide, page=page, include_data=include_data)
+    directory = None
     if scene_path is not None:
-        raw, path = load_scene(scene_path)
-        return normalize(raw, path.parent)
-    return normalize(scene)
+        scene, path = load_scene(scene_path)
+        directory = path.parent
+    view = normalize(scene, directory)
+    if include_data:
+        view['data_unchecked'] = {i: plot_notice(name) for i, name in imported_plots(scene['items'])}
+    return view
 
 
 def validate_figure(*, scene=None, scene_path=None, source=None, slide=1, page=None, checks=None, limit=30,

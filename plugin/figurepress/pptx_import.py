@@ -40,7 +40,7 @@ def _chart(deck, part, el, obj):
     return dict(kind='chart', **data)
 
 
-def _vector_drawing(el, box):
+def vector_drawing(el, box):
     paths = child(el, 'spPr', 'custGeom', 'pathLst')
     if paths is None or len(paths) != 1 or box.get('rotation'):
         raise ValueError('expected a single unrotated numeric path')
@@ -73,7 +73,7 @@ def _path(el, obj, shapes):
         if obj.get('scene_kind') == 'path' or not path:
             if style.get('arrow') or obj.get('label'):
                 raise ValueError('unsupported custom path with arrowhead or label')
-            return vector_path.native_path(_vector_drawing(el, geo), style)
+            return vector_path.native_path(vector_drawing(el, geo), style)
         if 'points' in path:
             return dict(kind='polyline', **style, **path)
     meta = binding(el)

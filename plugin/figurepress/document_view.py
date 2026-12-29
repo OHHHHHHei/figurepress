@@ -42,6 +42,8 @@ def pptx_view(shapes, size):
     import pptx_read as pptx
     from pptx_format import table_cells
     from pptx_routes import binding
+    from pptx_import import vector_drawing
+    from vector_path import native_path
 
     if size is None:
         raise ValueError('missing slide dimensions')
@@ -71,6 +73,11 @@ def pptx_view(shapes, size):
             box = _box(obj, frame, 'freeform' if kind == 'line' else kind)
             if kind == 'table':
                 box['cells'] = list(table_cells(pptx.get_table(el), frame))
+            elif kind == 'freeform' and box['fill'] not in (None, 'none'):
+                try:
+                    box['outline'] = native_path(vector_drawing(el, box), obj['style'])
+                except (ValueError, KeyError):
+                    box['outline'] = None
             items.append(box)
     return dict(width=int(size.get('cx'))/9525, height=int(size.get('cy'))/9525, items=items, skipped=skipped)
 
@@ -78,6 +85,7 @@ def pptx_view(shapes, size):
 def drawio_view(cells, model, *, include_data=False):
     import drawio_read as drawio
     from drawio_data import audit_data
+    from drawio_import import read_stencil
 
     objects = {k: drawio.describe(k, *v) for k, v in cells.items()}
     frames = {}
@@ -96,7 +104,13 @@ def drawio_view(cells, model, *, include_data=False):
             kind = 'group' if obj['class'] == 'group' else obj['style'].get('shape', 'rect')
             if 'text' in cells[ident][1].get('style', '').split(';'):
                 kind = 'text'
-            items[ident] = _box(obj, frame(obj['parent']), kind)
+            box = _box(obj, frame(obj['parent']), kind)
+            if kind == 'stencil' and box['fill'] not in (None, 'none'):
+                try:
+                    box['outline'] = read_stencil(dict(obj, geometry=box), cells[ident][1])
+                except (ValueError, KeyError, IndexError):
+                    box['outline'] = None
+            items[ident] = box
     for ident, obj in objects.items():
         if obj['class'] != 'edge':
             continue

@@ -76,12 +76,20 @@ def _edge(obj):
     return {**_style(obj), **fields}
 
 
-def _stencil(obj, cell):
+def read_stencil(obj, cell):
+    style = obj['style']
+    if float(style.get('rotation', 0)) or any(style.get(k) == '1' for k in ('flipH', 'flipV')):
+        raise ValueError('rotated or mirrored custom stencil')
     shape = drawio.style_map(cell.get('style', ''))['shape']
-    raw = zlib.decompress(b64decode(shape[8:-1]), -15)
+    try:
+        raw = zlib.decompress(b64decode(shape[8:-1]), -15)
+    except zlib.error as exc:
+        raise ValueError('invalid stencil') from exc
     stencil = parse_xml(unquote(raw.decode()).encode())
     path = child(stencil, 'foreground', 'path')
     geo = obj['geometry']
+    if any(float(stencil.get(k, '0')) <= 0 for k in ('w', 'h')):
+        raise ValueError('invalid stencil dimensions')
     if stencil.get('name') == 'Path' and path is not None:
         names = {name: code for code, name in vector_path.STENCIL.items()}
         ops = []
@@ -115,9 +123,7 @@ def _item(obj, cell):
         raise ValueError('relative vertex geometry')
     shape = style.get('shape', 'rectangle')
     if shape == 'stencil':
-        if float(style.get('rotation', 0)) or any(style.get(k) == '1' for k in ('flipH', 'flipV')):
-            raise ValueError('rotated or mirrored custom stencil')
-        return _stencil(obj, cell)
+        return read_stencil(obj, cell)
     result = {**geo, **_style(obj)}
     if float(style.get('rotation', 0)):
         result['rotation'] = float(style['rotation']) % 360

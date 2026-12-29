@@ -5,7 +5,7 @@ import os
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from data_bindings import datasets, updates_for
+from data_bindings import check_plot_updates, datasets, imported_plots, updates_for
 from fields import _list, _number, _text
 from layout import expand, root_items
 from composition import Sizing
@@ -114,7 +114,10 @@ def _apply(scene, changes, origin):
         if fields:
             _patch(target, fields, original)
             layout_changed = True
-    for (name, index, field), text in updates_for(writes, links).items():
+    updates = updates_for(writes, links)
+    if updates:
+        check_plot_updates(updates, (name for _, name in imported_plots(items)))
+    for (name, index, field), text in updates.items():
         scene['datasets'][name][field+'s'][index-1] = text if field == 'label' else json.loads(text)
     # A resized sibling or longer label moves the layout origin of a generated child.
     # Resolve absolute coordinates against the new geometry, in the original edit order.

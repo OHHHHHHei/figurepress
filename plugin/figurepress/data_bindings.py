@@ -110,6 +110,15 @@ def updates_for(changes, links):
     return updates
 
 
+def imported_plots(items, prefix=''):
+    """Only static lines in the raw JSON have lost the scale needed for a redraw."""
+    for item in items:
+        if item['kind'] == 'line' and item.get('plotDataset'):
+            yield prefix + item['id'], item['plotDataset']
+        elif item['kind'] in ('group', 'repeat'):
+            yield from imported_plots(item['items'], prefix + item['id'] + '-')
+
+
 def plot_notice(name):
     return f'{name}: native linePlot coordinates cannot verify values. Use edit_scene on the original JSON to redraw.'
 

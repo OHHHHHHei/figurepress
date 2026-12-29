@@ -85,6 +85,8 @@ def _outline(layer):
 
 
 def _covers(layer, x, y):
+    if layer.get('outline'):
+        layer = layer['outline']
     if 'w' in layer:
         return layer['x'] <= x < layer['x']+layer['w'] and layer['y'] <= y < layer['y']+layer['h']
     winding = 0
@@ -115,7 +117,8 @@ def check_contrast(view, report):
                 if order[id(layer)] >= order[id(obj)]:
                     break
                 if _covers(layer, cx, cy):
-                    background = layer.get('fill') if layer['kind'] != 'image' else None
+                    known = layer['kind'] != 'image' and layer.get('outline', True) is not None
+                    background = layer.get('fill') if known else None
         paper = _luminance(background)
         if paper is not None:
             ratio = (max(ink, paper) + 0.05) / (min(ink, paper) + 0.05)
