@@ -15,9 +15,10 @@ INSTRUCTIONS = (
     'Give the key evidence the clearest space: show a mechanism in action, align comparable objects, '
     'or plot observations on a common scale. Preserve uncertainty. Leave unsupported claims out. '
     'Use color for identity or emphasis and retain existing conventions on edits. '
-    'For a new paper design, inspect real publication images via search_references with inline_preview=true, '
-    'or use supplied references. Borrow one way of directing attention and check it against the paper image '
-    'when reviewing the rendered preview. Mention unavailable images. Verify each depicted decision against '
+    'For a new paper design, prioritize supplied references. Otherwise use search_references with '
+    'inline_preview=true to shortlist figures. Open the selected paper, preferably the conference version. '
+    'Read the figure, caption and relevant passage together. Use the visual ideas that suit the current evidence. '
+    'If only a thumbnail or notes were available, say so. Verify each depicted decision against '
     'its condition, including boundary cases. Fix local errors or recompose once if the evidence is buried.'
 )
 
@@ -90,7 +91,7 @@ TOOLS = [
          'offset': {'type': 'integer', 'minimum': 0},
          'limit': {'type': 'integer', 'minimum': 1, 'maximum': 10},
      }, [])},
-    {'name': 'search_references', 'description': 'Find references by composition. Searches a cached public index locally. Set inline_preview=true to fetch up to three thumbnails and compare layouts.',
+    {'name': 'search_references', 'description': 'Search local indexes by composition. Returns paper and available PDF links. Set inline_preview=true for up to three gallery thumbnails. Open the chosen paper separately to see the original figure in context.',
      'inputSchema': schema({
          'inline_preview': {'type': 'boolean', 'default': False},
          'source': {'enum': list(SOURCES), 'description': 'gallery (default) or mechanisms.'},

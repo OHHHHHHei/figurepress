@@ -88,6 +88,7 @@ class ReferenceTests(unittest.TestCase):
                 self.assertEqual(len(rows), 2)
                 for row in rows:
                     self.assertTrue(row['figure'] and row['venue'] and row['year'])
+                    self.assertTrue(row['pdf'].startswith('https://') and row['page'] > 0)
                     self.assertTrue(row['question'] and row['observe'] and row['avoid'])
                     self.assertIn('topconf-paper-figure-gallery/blob/main/images/', row['preview'])
                     papers.add(row['paper'])
@@ -99,7 +100,8 @@ class ReferenceTests(unittest.TestCase):
 
     def test_cache_keeps_search_terms_local_and_ranks_by_ratio(self):
         rows = [dict(id=str(n), w=n, h=100, image='images/a b.jpg', title='A short example',
-                     paper='https://example.org', pattern='pipeline') for n in (150, 199, 300)]
+                     paper='https://example.org', pdf_source='https://example.org/paper.pdf',
+                     pattern='pipeline') for n in (150, 199, 300)]
         with TemporaryDirectory() as folder, patch.object(reference_search, 'CACHE', Path(folder)), \
                 patch('urllib.request.urlopen', return_value=BytesIO(json.dumps(rows).encode())) as fetch:
             request = dict(query='EXAMPLE short', pattern='pipeline', aspect_ratio=2, limit=1)
@@ -110,16 +112,18 @@ class ReferenceTests(unittest.TestCase):
             self.assertEqual((result['indexed'], result['matched']), (3, 3))
             row, = result['results']
             self.assertEqual(row['id'], '199')
+            self.assertEqual(row['pdf'], 'https://example.org/paper.pdf')
             self.assertTrue(row['preview'].endswith('images/a%20b.jpg'))
 
     def test_mechanism_search_uses_caption_and_crop_coordinates(self):
         row = dict(id='fig1', title='Study', caption='Two views', source_url='https://example.org',
                    layout_style='L09', visual_style='V02', figure_number='1', preview='fig.png',
-                   crop_bbox=[20, 70, 320, 170], pdf_page=2)
+                   crop_bbox=[20, 70, 320, 170], pdf_page=2, pdf_url='https://example.org/study.pdf')
         with patch.object(reference_search, '_index', return_value=[row]):
             result = reference_search.search_references(source='mechanisms', query='views', layout='L09', visual='V02')
             self.assertEqual(result['results'][0]['aspect_ratio'], 3)
             self.assertEqual(result['results'][0]['page'], 2)
+            self.assertEqual(result['results'][0]['pdf'], row['pdf_url'])
             self.assertFalse(reference_search.search_references(source='mechanisms', visual='V01')['results'])
             with self.assertRaisesRegex(ValueError, 'mechanisms'):
                 reference_search.search_references(layout='L01')

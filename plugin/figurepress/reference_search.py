@@ -51,6 +51,9 @@ def _reference(row, source):
     result = dict(id=row['id'], title=row['title'], paper=paper,
                   preview=f'https://github.com/{repo}/blob/main/{quote(image)}',
                   aspect_ratio=round(_ratio(row), 3))
+    pdf = row.get('pdf_source' if source == 'gallery' else 'pdf_url')
+    if pdf:
+        result['pdf'] = pdf
     for key in ('venue', 'year', 'question', 'observe', 'avoid'):
         if key in row:
             result[key] = row[key]
