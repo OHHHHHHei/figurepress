@@ -112,11 +112,32 @@ def _legend(items, keys, width, style):
     return y + row
 
 
+def _plot_edits(name, series, overrides):
+    """Keep the trace and its swatch in sync without pinning computed data coordinates."""
+    for i, trace in enumerate(series, 1):
+        line = overrides.get(f'{name}-series-{i}', {})
+        key = overrides.get(f'{name}-swatch-{i}', {})
+        band = overrides.get(f'{name}-band-{i}', {})
+        if not all(isinstance(p, dict) for p in (line, key, band)):
+            raise ValueError('overrides must contain objects')
+        if {'x1', 'x2', 'y1', 'y2', 'control', 'via', 'from', 'to', 'route'} & line.keys() or 'points' in band:
+            raise ValueError(f'{name}: edit data or intervals instead of overriding sample coordinates')
+        for field in trace.style:
+            if field in line and field in key and line[field] != key[field]:
+                raise ValueError(f'{name}: conflicting {field} for series {i} and its legend')
+            if field in line or field in key:
+                trace.style[field] = line.get(field, key.get(field))
+
+
 def _plot(raw, width, style, theme, sizing):
     _fields(raw, _BASE | {'h', 'series', 'xValues', 'yDomain', 'xLabel', 'yLabel', 'legend'}, 'linePlot')
     height = _size(raw.get('h', 280), 'h')
     series, labels = _series(raw, theme, sizing.sources)
     xs, labels, low, high = _scales(raw, series, labels)
+    # Equal samples can legitimately coincide with another trace or an axis.
+    bus = sizing.prefix + raw['id']
+    if sizing.overrides:
+        _plot_edits(bus, series, sizing.overrides)
     items, top = [], 0
     if _bool(raw.get('legend', True), 'legend'):
         top = _legend(items, [(s.name, s.style) for s in series], width, style)
@@ -148,8 +169,6 @@ def _plot(raw, width, style, theme, sizing):
         if s.lower:
             items.append(dict(kind='polyline', id=f'band-{i}', closed=True, fill=s.fill, stroke='none',
                               points=points(s.upper)+points(s.lower)[::-1]))
-    # A run of equal samples can legitimately coincide with another trace or an axis.
-    bus = sizing.prefix + raw['id']
     axis = dict(kind='line', stroke=theme.stroke, strokeWidth=1, bus=bus)
     items.append(dict(axis, id='x-axis', x1=left, x2=right, y1=bottom, y2=bottom))
     items.append(dict(axis, id='y-axis', x1=left, x2=left, y1=top, y2=bottom))

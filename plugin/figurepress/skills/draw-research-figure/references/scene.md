@@ -95,7 +95,7 @@
 
 默认图例沿用各系列的 `stroke`、`strokeWidth` 和 `dashed`。多图共用时设置 `legend:false`，单独放置 `{"kind":"legend","id":"key","entries":[{"name":"Observed","stroke":"#215F8A"},{"name":"Reference","dashed":true,"stroke":"#A54D18"}]}`。
 
-用 `edit_scene` 的 `changes:[{"dataset":"weekly","data":[{"index":2,"value":6}]}]` 更新源数据并重新绘图。区间和派生序列由作者提供，修改时一起复核。导出后，曲线为分组矢量对象。直接移动原生文件里的点不会反推数据，也没有内嵌的折线图工作簿。保留场景 JSON 做数据修订。
+用 `edit_scene` 的 `changes:[{"dataset":"weekly","data":[{"index":2,"value":6}]}]` 更新源数据并重新绘图。区间和派生序列由作者提供，修改时一起复核。修改曲线或图例的颜色、粗细和虚实时两者保持一致。为避免下一次数值修订仍显示旧坐标，系列折点和色带位置只从数据生成。导出后，曲线为分组矢量对象。直接移动原生文件里的点不会反推数据，也没有内嵌的折线图工作簿。保留场景 JSON 做数据修订。
 
 ## 按内容排列模块
 

@@ -105,10 +105,14 @@ class ScientificFigures(unittest.TestCase):
         self.assertEqual(len(obj['p-band-1']['points']), 6)
         self.assertTrue(obj['p-swatch-2']['dashed'])
         change = dict(dataset='obs', data=[dict(index=2, value=6)])
-        result = edit_scene(self.source, self.root / 'edit', [change], ['svg'])
+        recolor = dict(id='p-series-1', stroke='#BB4433')
+        result = edit_scene(self.source, self.root / 'edit', [change, recolor], ['svg'])
         revised = objects(json.loads(Path(result['files']['json']).read_text()))
         self.assertEqual(revised['copy']['text'], '6')
+        self.assertEqual(revised['p-swatch-1']['stroke'], '#BB4433')
         self.assertLess(revised['p-series-1']['via'][0][1], y)
+        with self.assertRaisesRegex(ValueError, 'sample coordinates'):
+            edit_scene(self.source, self.root / 'bad', [dict(id='p-series-1', via=[[10, 10]])])
         with self.assertRaisesRegex(ValueError, 'conflicting'):
             edit_scene(self.source, self.root / 'bad', [change, dict(id='copy', data=[dict(index=2, value=4)])])
         with self.assertRaisesRegex(ValueError, 'lower'):
