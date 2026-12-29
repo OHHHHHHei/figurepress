@@ -1,6 +1,7 @@
 """Native page selection, conversion fidelity and partial imports."""
 
 import json
+from math import hypot
 from pathlib import Path
 import sys
 from tempfile import TemporaryDirectory
@@ -11,6 +12,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'plugin' / 'figurepress'))
 from native_scene import read_native
 from render import render_figure
+from scene import normalize
 from scene_sync import inspect_changes, merge_scene
 from server import call_tool
 
@@ -28,6 +30,43 @@ class NativeImportTest(unittest.TestCase):
                 report = inspect_changes(source, source.with_suffix(suffix))
                 self.assertEqual(report['changes'], [])
                 self.assertEqual(report['issues'], [])
+
+    def test_drawio_ports_containers_and_labels_survive_conversion(self):
+        source = ROOT / 'tests' / 'fixtures' / 'drawio-containers.drawio'
+        result = call_tool('import_figure', dict(source=str(source), output=str(self.root / 'converted'),
+                                                 formats=['drawio', 'pptx']))
+        self.assertEqual(result['issues'], [])
+        files = result['files']
+        scene = json.loads(Path(files['json']).read_text(encoding='utf-8'))
+        items = {item['id']: item for item in normalize(scene)['items']}
+
+        feedback = items['feedback']
+        self.assertEqual((feedback['from'], feedback['to']), ('y', 'x'))
+        self.assertTrue(feedback['arrow'])
+        self.assertEqual(feedback['control'], [164, 228])
+        # Project the port (0.23, 0.91) from the circle centre onto its rim.
+        self.assertAlmostEqual(feedback['x1'], 244 - 36 * .27 / hypot(.27, .41))
+        self.assertEqual((items['filter']['kind'], items['filter']['closed']), ('polyline', True))
+        branch = items['branch']
+        self.assertEqual((branch['from'], branch['to']), ('summary-frame', 'mix-frame'))
+        self.assertTrue(branch['dashed'])
+        self.assertEqual(items['into-box']['toOffset'], 0.25)
+        self.assertEqual((items['mix-label']['text'], items['mix-label']['x']), ('Signal', 547))
+        self.assertEqual(items['summary-value']['runs'], [
+            dict(text='p', italic=True), dict(text='out', italic=False, script='sub')])
+        for fmt in ('drawio', 'pptx'):
+            with self.subTest(fmt=fmt):
+                report = inspect_changes(files['json'], files[fmt])
+                self.assertEqual(report['changes'], [])
+                self.assertEqual(report['issues'], [])
+
+    def test_pptx_preserves_zero_stroke_width(self):
+        bar = dict(id='bar', kind='rect', x=10, y=10, w=100, h=20, stroke='none', strokeWidth=0)
+        scene = dict(width=200, height=100, items=[bar])
+        files = render_figure(scene, self.root / 'bar', ['pptx'])['files']
+        imported, issues = read_native(files['pptx'])
+        self.assertEqual(issues, [])
+        self.assertEqual(imported['items'][0]['strokeWidth'], 0)
 
     def test_failed_import_does_not_replace_json(self):
         small = dict(width=80, height=80, items=[dict(id='a', kind='rect', x=10, y=10, w=40, h=40)])

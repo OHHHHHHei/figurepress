@@ -9,12 +9,11 @@ description: 用 FigurePress 把研究流程、论文方法或参考图画成可
 
 ## 新设计
 
-以下规划在内部简短完成，然后直接作图。
+先明确读者要看懂什么，把最清楚的位置留给关键证据。用实物路径、具体算例或共用坐标呈现差异。区分实测、模拟、假设和示意，保留单位、不确定性和边界条件。
 
-1. **定读者的问题。** 一句话说清希望读者看出什么，哪项证据能支持它。先分清实测、模拟、假设和示意。保留单位、边界条件和例外。
-2. **回到论文原文看图。** 优先使用用户指定的参考。为新主图找参考时，用[设计索引](references/design.md)或 [search_references](references/galleries.md) 的 `inline_preview:true` 初选。打开最相关的论文，优先看顶会正式发表版本。结合完整原图、图注和引用该图的正文，理解作者用哪些视觉线索呈现证据。若只看到缩略图或笔记，按当前材料继续作图，交付时说明参考范围。
-3. **取舍构图。** 若材料有两种读法，在内部各用一句话预判读者会看见什么、可能误读什么。借用原图中能回答问题的一种安排。把连续空间给关键证据，选一个具体算例、实物路径或带单位的坐标承载它。其余内容合并或移至图注。例图里的对象、数字和结论留在原论文。
-4. **用视觉线索带路。** 同一对象保持位置或色义，变化用轮廓、线型或相邻标注指出。未指定风格时用 `"theme":"paper"`。从参考图提取颜色的用途，结合印刷对比度选色，多个同级类别可用 `list_palettes`。见[视觉与配色](references/visual.md)。
+优先看用户指定的参考。设计新主图时，可用[设计索引](references/design.md)或 [search_references](references/galleries.md) 的 `inline_preview:true` 初选。打开最相关的论文，优先读顶会正式版的完整原图、图注和相关正文。借鉴主次、对齐和配色，事实与数据取自当前材料。只看到缩略图或笔记时，交付时说明。
+
+同一对象保持位置或色义，变化用轮廓、线型或相邻标注指出。默认用 `"theme":"paper"`。同级类别较多时可用 `list_palettes`。见[视觉与配色](references/visual.md)。
 
 ## 根据参考图或研究材料建立场景
 
@@ -31,16 +30,15 @@ description: 用 FigurePress 把研究流程、论文方法或参考图画成可
 - 手工改过原生文件时优先直接编辑它，通常另存副本。用 `inspect_pptx` 读取目标页（`slide` 从 1 开始），再用 `edit_pptx` 按页和原生 ID 批量修改文字、公式、位置、配色、表格或直线连接。见[编辑 PowerPoint](references/pptx.md)。
 - 用 `inspect_drawio` 读取指定 `page`，保留公式的 `runs`，先看连线 `geometry` 再调端点和路径。合并为一次 `edit_drawio` 调用。见[编辑 draw.io](references/drawio.md)。
 - 用 `ids`、`query`、`fields` 或 `compact:true` 缩小读取范围。带 `binding` 的数据只改一处并核对同页引用。仅在已知关联对象、行数和来源时用 `bind` 恢复绑定。`data_status` 为 `unverifiable` 时说明无法核实。移动后用 `adjusted_connectors` 定位改道连线。
-- 用 `import_figure` 导入原生页面，`all_pages:true` 逐页输出，检查 `issues`。用 `inspect_changes` 对照原场景后用 `sync_scene` 回写。并行修改时保留共同基础 JSON，用 `merge_scene` 三方合并并处理按 ID、字段和基础值列出的冲突。
+- 用 `import_figure` 导入原生页面，`all_pages:true` 逐页输出。根据 `issues` 对照原图核对端点、组内文字与公式。导入有缺失时说明并优先编辑原件。用 `inspect_changes` 对照原场景后用 `sync_scene` 回写。并行修改时保留共同基础 JSON，用 `merge_scene` 三方合并并处理按 ID、字段和基础值列出的冲突。
 
-## 一次快速审阅
+## 交付前看一遍图
 
-1. **看实际图像。** 优先看 `render_figure` 返回的内嵌场景缩略图。没有内嵌图时打开已有 PNG，或用 `render_preview` 预览。缺少 resvg 时，优先预览已导出的 draw.io 或 PPTX。小字和密集处用 `ids` 或 `region` 放大。始终没有看到图像时，在交付说明中写明尚未做视觉检查。
-2. **先看图，再对证据。** 遮住长说明，指出画面里的关键差异。若条件反过来，图上哪个对象会变？对照材料逐个代入画出的输入，核对去留、数值归属、方向、单位、训练与推理的例外。对象太多时至少核对规则两侧和边界，注明抽查范围。只有颜色能区分时用 `render_preview` 的 `grayscale:true` 复看。
-3. **回看选中的论文原图。** 比较相同阅读任务下的主次、对齐、留白和颜色分工。能沿原图里的线索读出本图证据吗？错字、错连和遮挡集中局改。关键证据仍要靠说明猜时，保留原始事实、数据绑定和对应对象 ID，用新输出前缀重排一次，复看后留下更清楚的一版。用 `preview_diff` 查修订差异。复刻和局部编辑以用户原稿为准。
-4. **检查交付尺寸。** 先看返回的 `review` 和 `outside_canvas`。按需用 `validate_figure` 检查更多间距、错连或数据问题，已知栏宽时可附 `target_width_mm`。见[查找与检查](references/review.md)。
+优先看 `render_figure` 返回的场景预览和 `review`、`outside_canvas`。没有内嵌图时打开 PNG 或用 `render_preview`。核对原生换行或连线时，预览实际保存的 `.drawio` 或 `.pptx`。小字可用 `ids` 或 `region` 放大，检查灰度可用 `grayscale:true`。
 
-场景预览反映 JSON。需要核对原生文件的换行或连线时，从已保存的 `.drawio` 或 `.pptx` 渲染。交付时给出文件路径，标明预览来源和待核对内容。
+对照材料核对关键差异、箭头方向、数值归属和条件边界。局部错误直接修，主次不清时再调整构图，保留数据绑定和对象 ID。按需用 `validate_figure` 检查交付尺寸或用 `preview_diff` 查看改动。见[查找与检查](references/review.md)。
+
+交付文件路径，注明预览来源和待核对内容。未看到图像时说明尚未做视觉检查。
 
 ## PDF 与环境
 

@@ -2,6 +2,7 @@
 
 from base64 import b64decode
 from collections import defaultdict
+import math
 import re
 from urllib.parse import unquote
 import zlib
@@ -10,7 +11,7 @@ import drawio_read as drawio
 import vector_path
 from drawio_data import audit_data
 from native_scene import NativePage, line_fields
-from scene import SIDES
+from scene import SIDES, rotate_point
 from xml_text import child, parse_xml, tag
 
 
@@ -50,7 +51,30 @@ def _reverse_edge(fields):
     fields['arrow'] = True
 
 
-def _edge(obj):
+def _port(style, port, terminal):
+    """Map an mxGraph constraint to the same point on a scene perimeter."""
+    x, y = float(style[port+'X']), float(style[port+'Y'])
+    for side, xy in SIDES.items():
+        if (x, y) == xy:
+            return side, None
+    shape = terminal.get('style', {}).get('shape', 'rectangle')
+    dx, dy = x - .5, y - .5
+    if shape == 'ellipse':
+        # mxGraph projects the ray through the constraint onto the ellipse.
+        radius = math.hypot(dx, dy)
+        if radius and (style.get(port+'Perimeter') != '0' or math.isclose(radius, .5)):
+            if abs(dx) > abs(dy):
+                return ('right' if dx > 0 else 'left'), .5 + dy / (2 * radius)
+            return ('bottom' if dy > 0 else 'top'), .5 + dx / (2 * radius)
+    elif shape in ('rectangle', 'roundRect', 'group'):
+        if x in (0, 1) and 0 < y < 1:
+            return ('right' if x else 'left'), y
+        if y in (0, 1) and 0 < x < 1:
+            return ('bottom' if y else 'top'), x
+    raise ValueError(f'unsupported {port} port {(x, y)}')
+
+
+def _edge(obj, objects):
     style = obj['style']
     if obj['label']:
         raise ValueError('edge labels are unsupported')
@@ -66,11 +90,10 @@ def _edge(obj):
             fields[key+'Side'] = style['fp'+key+'Side']
             fields[key+'Offset'] = float(style['fp'+key+'Offset'])
         elif port+'X' in style and port+'Y' in style:
-            xy = (float(style[port+'X']), float(style[port+'Y']))
-            side = next((k for k, v in SIDES.items() if v == xy), None)
-            if side is None:
-                raise ValueError(f'unsupported {port} port {xy}')
+            side, offset = _port(style, port, objects.get(fields[key], {}))
             fields[key+'Side'] = side
+            if offset is not None:
+                fields[key+'Offset'] = offset
     if start_arrow:
         _reverse_edge(fields)
     return {**_style(obj), **fields}
@@ -110,10 +133,10 @@ def read_stencil(obj, cell):
     return dict(kind='polyline', points=points, closed=True, **_style(obj))
 
 
-def _item(obj, cell):
+def _item(obj, cell, objects):
     style, geo = obj['style'], obj['geometry']
     if obj['class'] == 'edge':
-        return _edge(obj)
+        return _edge(obj, objects)
     if obj['class'] == 'group':
         item = dict(kind='group', x=geo['x'], y=geo['y'], native=True, items=[])
         if float(style.get('rotation', 0)):
@@ -124,6 +147,15 @@ def _item(obj, cell):
     shape = style.get('shape', 'rectangle')
     if shape == 'stencil':
         return read_stencil(obj, cell)
+    if shape == 'trapezoid' and not obj['label']:
+        if any(style.get(k) == '1' for k in ('flipH', 'flipV', 'fixedSize')) or style.get('direction', 'east') != 'east':
+            raise ValueError('unsupported trapezoid orientation or fixed size')
+        x, y, w, h = (geo[k] for k in ('x', 'y', 'w', 'h'))
+        inset = w * min(.5, max(0, float(style.get('size', .2))))
+        corners = [(x+inset, y), (x+w-inset, y), (x+w, y+h), (x, y+h)]
+        angle = float(style.get('rotation', 0))
+        points = [list(rotate_point(a, b, angle, x+w/2, y+h/2)) for a, b in corners]
+        return dict(kind='polyline', points=points, closed=True, **_style(obj))
     result = {**geo, **_style(obj)}
     if float(style.get('rotation', 0)):
         result['rotation'] = float(style['rotation']) % 360
@@ -178,6 +210,64 @@ def _composite(obj, parts):
     return result
 
 
+def _containers(page, objects):
+    """Keep third-party child geometry local, including children of a visible box.
+
+    In mxGraph a box can be a parent and an endpoint at once. In a scene the
+    native group owns the children, and a frame inside it owns the connections.
+    """
+    children = defaultdict(list)
+    endpoints = set()
+    for ident, (parent, item) in page.objects.items():
+        children[parent].append(ident)
+        endpoints.update(item[k] for k in ('from', 'to') if k in item)
+
+    targets = {}
+    frames = {}
+    for ident, (parent, item) in page.objects.items():
+        obj = objects[ident]
+        if 'scene_id' in obj or ident not in children or item.get('rotation'):
+            continue
+        if item['kind'] == 'group' and ident in endpoints:
+            geo = obj['geometry']
+            if min(geo['w'], geo['h']) <= 0:
+                continue
+            frame = dict(kind='rect', x=0, y=0, w=geo['w'], h=geo['h'],
+                         fill='none', stroke='none', role='junction')
+        elif item['kind'] in ('rect', 'roundRect'):
+            frame = dict(item, x=0, y=0)
+        else:
+            continue
+        name = ident + '-frame'
+        while name in objects or name in page.names:
+            name += '-frame'
+        targets[ident] = name
+        page.names[name] = name
+        frames[name] = ident, dict(frame, id=name)
+        if item['kind'] != 'group':
+            page.objects[ident] = parent, dict(kind='group', id=ident, native=True,
+                                               x=item['x'], y=item['y'], items=[])
+
+    # Paint each container's frame behind all its original children.
+    page.objects = {**frames, **page.objects}
+    for ident, (parent, item) in page.objects.items():
+        for end in ('from', 'to'):
+            if item.get(end) in targets:
+                item[end] = targets[item[end]]
+        if parent not in page.objects or 'scene_id' in objects.get(ident, {}):
+            continue
+        # Foreign cell IDs are globally unique, but need not contain group names.
+        # Resolve ancestors independently of the order of cells in the file.
+        name = item['id']
+        seen = set()
+        while parent in page.objects and parent not in seen:
+            seen.add(parent)
+            if not name.startswith(parent + '-'):
+                name = parent + '-' + name
+            parent = page.objects[parent][0]
+        item['id'] = name
+
+
 def read_diagram(source, page):
     _, model, _, _, _ = drawio.read_page(source, page)
     scale = float(model.get('pageScale', 1))
@@ -206,5 +296,6 @@ def read_diagram(source, page):
         if ident in parts or obj.get('scene_kind') in ('table', 'chart'):
             result.add(obj, lambda: _composite(obj, parts[ident]))
         else:
-            result.add(obj, lambda: _item(obj, cells[ident][1]))
+            result.add(obj, lambda: _item(obj, cells[ident][1], objects))
+    _containers(result, objects)
     return result

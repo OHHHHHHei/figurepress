@@ -178,7 +178,9 @@ def describe(ident, outer, cell):
     label = _Label() if settings.get('html') == '1' else None
     result = {'id': ident, 'class': kind, 'label': label.text(raw) if label else raw,
               'geometry': box, 'parent': cell.get('parent'), 'style': presentation, **meta}
-    if label and raw.startswith('<span style="white-space:pre">') and label.runs:
+    if label and label.runs and '\n' not in result['label'] and (
+            raw.startswith('<span style="white-space:pre">') or
+            any(r['italic'] or 'script' in r for r in label.runs)):
         result['runs'] = label.runs
     if kind == 'edge' and geometry is not None:
         box.update(_edge_geometry(geometry, settings.get('curved') == '1'))

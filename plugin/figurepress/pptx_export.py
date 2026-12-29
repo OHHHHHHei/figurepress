@@ -74,11 +74,12 @@ def _fill(color):
 
 
 def _line_style(item, *, arrow=False, tag='a:ln'):
+    width = _emu(item['strokeWidth'])
     if item['strokeWidth'] == 0 or item['stroke'] == 'none':
-        return f'<{tag}><a:noFill/></{tag}>'
+        return f'<{tag} w="{width}"><a:noFill/></{tag}>'
     tip = '<a:tailEnd type="triangle"/>' if arrow else ''
     dash = '<a:prstDash val="dash"/>' if item.get('dashed') else ''
-    return f'<{tag} w="{_emu(item["strokeWidth"])}">{_fill(item["stroke"])}{dash}{tip}</{tag}>'
+    return f'<{tag} w="{width}">{_fill(item["stroke"])}{dash}{tip}</{tag}>'
 
 
 def _font_size(px):
