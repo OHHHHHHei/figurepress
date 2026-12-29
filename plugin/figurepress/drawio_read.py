@@ -152,6 +152,10 @@ def _summary(ident, outer, cell):
 def describe(ident, outer, cell):
     style = cell.get('style', '')
     settings = style_map(style)
+    tokens = style.split(';')
+    for token in tokens:
+        if token in ('ellipse', 'rhombus', 'triangle'):
+            settings.setdefault('shape', token)
     owner, key = label_field(outer, cell)
     raw = owner.get(key, '')
     geometry = _child(cell, 'mxGeometry')
@@ -163,7 +167,7 @@ def describe(ident, outer, cell):
     kind = 'vertex'
     if cell.get('edge') == '1':
         kind = 'edge'
-    elif 'group' in style.split(';') or settings.get('shape') == 'group':
+    elif 'group' in tokens or settings.get('shape') == 'group':
         kind = 'group'
     # Keep inspection responses compact even for diagrams with embedded images and custom stencils.
     presentation = {key: value for key, value in settings.items()
@@ -178,7 +182,14 @@ def describe(ident, outer, cell):
     label = _Label() if settings.get('html') == '1' else None
     result = {'id': ident, 'class': kind, 'label': label.text(raw) if label else raw,
               'geometry': box, 'parent': cell.get('parent'), 'style': presentation, **meta}
-    if label and raw.startswith('<span style="white-space:pre">') and label.runs:
+    if label and label.runs and '\n' not in result['label'] and (
+            raw.startswith('<span style="white-space:pre">') or
+            any(r['italic'] or 'script' in r for r in label.runs)):
+        # Rich text edits replace the cell-wide italic flag with per-run styling.
+        flags = settings.get('fontStyle', '')
+        if flags.isdigit() and int(flags) & 2:
+            for run in label.runs:
+                run['italic'] = True
         result['runs'] = label.runs
     if kind == 'edge' and geometry is not None:
         box.update(_edge_geometry(geometry, settings.get('curved') == '1'))

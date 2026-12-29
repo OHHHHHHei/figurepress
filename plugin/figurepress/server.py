@@ -11,15 +11,13 @@ from themes import list_palettes
 
 
 INSTRUCTIONS = (
-    'For a new research figure, decide what the reader should be able to infer. '
-    'Give the key evidence the clearest space: show a mechanism in action, align comparable objects, '
-    'or plot observations on a common scale. Preserve uncertainty. Leave unsupported claims out. '
-    'Use color for identity or emphasis and retain existing conventions on edits. '
-    'For a new paper design, prioritize supplied references. Otherwise use search_references with '
-    'inline_preview=true to shortlist figures. Open the selected paper, preferably the conference version. '
-    'Read the figure, caption and relevant passage together. Use the visual ideas that suit the current evidence. '
-    'If only a thumbnail or notes were available, say so. Verify each depicted decision against '
-    'its condition, including boundary cases. Fix local errors or recompose once if the evidence is buried.'
+    'Make the key evidence easy to see. Show the mechanism, align comparisons or use a common scale. '
+    'Preserve uncertainty. Leave unsupported claims out. Keep existing conventions on edits. '
+    'Prioritize user references. '
+    'For new designs, search_references with inline_preview=true can shortlist examples. '
+    'Open the selected paper, preferably the conference version, and read the figure, caption and '
+    'relevant passage together. Say if only thumbnails or notes were available. '
+    'Check the preview against the supplied facts, including values, directions and boundary cases.'
 )
 
 
