@@ -152,6 +152,9 @@ def _summary(ident, outer, cell):
 def describe(ident, outer, cell):
     style = cell.get('style', '')
     settings = style_map(style)
+    tokens = style.split(';')
+    if 'ellipse' in tokens:
+        settings.setdefault('shape', 'ellipse')
     owner, key = label_field(outer, cell)
     raw = owner.get(key, '')
     geometry = _child(cell, 'mxGeometry')
@@ -163,7 +166,7 @@ def describe(ident, outer, cell):
     kind = 'vertex'
     if cell.get('edge') == '1':
         kind = 'edge'
-    elif 'group' in style.split(';') or settings.get('shape') == 'group':
+    elif 'group' in tokens or settings.get('shape') == 'group':
         kind = 'group'
     # Keep inspection responses compact even for diagrams with embedded images and custom stencils.
     presentation = {key: value for key, value in settings.items()

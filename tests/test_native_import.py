@@ -40,6 +40,7 @@ class NativeImportTest(unittest.TestCase):
         scene = json.loads(Path(files['json']).read_text(encoding='utf-8'))
         items = {item['id']: item for item in normalize(scene)['items']}
 
+        self.assertEqual((items['x']['kind'], items['y']['kind']), ('ellipse', 'ellipse'))
         feedback = items['feedback']
         self.assertEqual((feedback['from'], feedback['to']), ('y', 'x'))
         self.assertTrue(feedback['arrow'])
