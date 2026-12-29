@@ -11,6 +11,4 @@
 | 一个复杂装置里哪部分值得放大 | [MPT 图 2](https://openaccess.thecvf.com/content/CVPR2024/papers/Zhang_A_Unified_Framework_for_Microscopy_Defocus_Deblur_with_Multi-Pyramid_Transformer_CVPR_2024_paper.pdf#page=3) 从左侧整体中的单元引出虚线，在右侧再展开内部操作，运算符有图例。 | 选对理解主张有用的放大点。入口、名称、符号与局部图一致。 | 避免按模块数量平均分配面积。局部细节过多时移至次图。 |
 | 读者应该跟随哪个中心 | [GraphSAGE 图 1](https://arxiv.org/pdf/1706.02216#page=2) 目标点贯穿采样、汇聚和预测，非当前关注部分逐渐退到背景。 | 让焦点对象位置或形状稳定，随步骤改变周围信息的可见度。 | 淡化的对象仍然存在。被真实删除的对象另用删去标记。 |
 
-**迁移练习**　展示一条海岸和一个采样点时，在总图上标出观察窗，在放大图保留方位和同号标记。改变比例后分别给出比例尺。
-
 [返回设计索引](../design.md) · [视觉与配色](../visual.md)

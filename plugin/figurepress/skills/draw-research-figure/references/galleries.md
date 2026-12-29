@@ -1,6 +1,8 @@
 # 按构图检索原图
 
-`search_references` 返回论文和预览链接，默认 3 条，最多 10 条。优先用关系和画幅筛选，只有确实需要找某种素材、术语或指定论文时才加 `query`。看图时提炼一句能迁移的安排，例如「固定样品次序，让标注跟随样品」。跳过与当前主张无关的色块、图标和模型结构。
+`search_references` 默认返回 3 条，最多 10 条。先用关系和画幅筛选，需要精确定位论文时再加 `query`。缩略图适合初选。选中后沿 `paper` 查看论文出处，或用 `pdf` 打开原文。检索本身不下载论文。
+
+优先查看正式会议论文集。`page` 指 `pdf` 所链接版本的 PDF 页序。若链接指向预印本，改读会议版时按图题和内容重新定位，图号和页码可能有变化。看完整图例，读图注和正文提到该图的段落，理解作者希望读者注意的关系。
 
 MCP 默认只返回文字和链接。只有需要比较画面时才传 `inline_preview:true`，此时会从图库下载前 3 条结果的原图，用 Pillow 缩至 720 × 420 像素以内。回复先给出检索结果，再附图。用从 1 开始的 `image_index` 对照，原索引有图注时可见 `caption` 摘要。单张图不可用时保留链接并给出 `preview_unavailable`。
 
@@ -10,15 +12,13 @@ MCP 默认只返回文字和链接。只有需要比较画面时才传 `inline_p
 {"study":"selection","inline_preview":true}
 ```
 
-下面每组给同一个设计问题提供两种取舍。六张都是 [Top-Conf Figure Gallery](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 中可查的论文图 1。看 `image_index` 对应的实际图像，再读 `question`、`observe` 和 `avoid`。最后一项说明把这种安排用错场景会造成什么误读。图库裁图可能切掉标题或图例。依赖这些细节时，按 `paper` 和 PDF 页序 `page` 核对原页。
+六张都是 [Top-Conf Figure Gallery](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 中可查的论文图 1。可按需用 `study` 并排看两张候选图。`question`、`observe` 和 `avoid` 是项目笔记，原作者的解释见论文正文。
 
 | study | 读者要找什么 | 两张图分别怎样回答 |
 |---|---|---|
 | `selection` | 哪些对象留下，还是选中哪条路径 | [TopV，CVPR 2025](https://openaccess.thecvf.com/content/CVPR2025/html/Yang_TopV_Compatible_Token_Pruning_with_Inference_Time_Optimization_for_Fast_CVPR_2025_paper.html) 固定词元位置。[Routing and Cascading，ICML 2025](https://proceedings.mlr.press/v267/dekoninck25a.html) 并列三种决策，区分可选路径与实际路径。 |
 | `paths` | 物理方向，还是依赖层级 | [N3DNet，CVPR 2025](https://openaccess.thecvf.com/content/CVPR2025/html/Zhou_All-Optical_Nonlinear_Diffractive_Deep_Network_for_Ultrafast_Image_Denoising_CVPR_2025_paper.html) 把光束与反馈分开。[I/O Complexity of Attention，ICML 2024](https://proceedings.mlr.press/v235/saha24a.html) 用横带截取求和树的一层。 |
 | `comparison` | 跨阶段追踪身份，还是比较响应 | [CROMA，NeurIPS 2023](https://proceedings.neurips.cc/paper_files/paper/2023/hash/11822e84689e631615199db3b75cd0e4-Abstract-Conference.html) 跨阶段固定两种模态的色义。[Alternating Gradient Flows，NeurIPS 2025](https://proceedings.neurips.cc/paper_files/paper/2025/hash/06cbd2e81dfbd3bb4cb0abce95b32584-Abstract-Conference.html) 让每个结构与对应曲线上下对齐。 |
-
-记录一条能复核的设计选择。例如对齐节点，让读者看清哪条边消失。检查成图时回看所选原图，追踪同一个阅读动作。不同领域可以借用相同关系。若读者要找支流汇入的位置，按河网摆断面。若要看枯水期和丰水期的浓度差异，改用共轴观测和误差范围。仅凭汇入处附近的跳变不能归因。
 
 色号为图库 JPEG 的近似取样，压缩与缩放会改变像素。先确定颜色指的是对象、状态还是路径，再检查文字和细线的对比度。这里只分发[原图索引和阅读笔记](studies.json)。缩略图需要网络和 Pillow。内置两图索引可离线查，`refresh` 只适用于下方两个完整索引。
 

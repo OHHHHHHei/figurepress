@@ -6,7 +6,7 @@ FigurePress 是适用于 Codex、Antigravity 和 Claude Code 的科研绘图插�
 
 画新图时，插件先判断读者需要看出什么，再决定如何组织证据。[48 个设计案例](plugin/figurepress/skills/draw-research-figure/references/design.md)按对照、路径、对应、尺度、时间、空间、证据和数量分组。[视觉与配色](plugin/figurepress/skills/draw-research-figure/references/visual.md)说明怎样用线型、文字和颜色表达差异。可以按类别数，从 [5,813 张论文图的统计](bench/palettes/README.md)中挑选常用色对或整套填色。例如[边筛选示例](examples/edge-filter.json)固定节点位置，用虚线和一种强调色标出被移除的边。旧场景沿用原来的默认样式。
 
-设计论文主图时，模型可以对照[三个主题的六张顶会论文原图](plugin/figurepress/skills/draw-research-figure/references/galleries.md)，看作者怎样表达筛选、连接和比较。也可以从两个 GitHub 图库按布局和画幅挑选其他参考。关键词在本机匹配，按需下载最多三张预览图。离线可以查看案例笔记和绘图。
+设计论文主图时，模型可以从[两个图库](plugin/figurepress/skills/draw-research-figure/references/galleries.md)初选参考，再打开选中论文的原文，结合完整图像、图注和正文理解作者怎样呈现证据。检索在本机匹配关键词，返回论文出处和可用的 PDF 链接，按需下载最多三张预览图。离线可以查看案例笔记和绘图。
 
 模型通过 MCP 生成或修改场景时，可以在同一次回复里看到预览和排版提示。给出最终栏宽后，插件还会估算印刷字号，标出过小的字和过重的底色。插件会提示低对比度文字，还能逐字核对指定条件，按对象 ID 检查数值有没有放错位置。场景预览需要 resvg 和支持图片的客户端。
 

@@ -11,6 +11,4 @@
 | 差异具体集中在哪里 | [EvoMesh 图 2](https://raw.githubusercontent.com/mlresearch/v267/main/assets/deng25j/deng25j.pdf#page=6) 多列方法和参照按时间对齐。底部用另一套色标单列误差场。 | 物理量和误差各用独立单位与色条，各自跨方法保持标度。 | 给每列单独拉伸色阶会掩盖绝对差别。若确实需要，标出各列范围。 |
 | 不同情景下哪些区域改变方向 | [IPCC 第一工作组 图 SPM.5c–d](https://www.ipcc.ch/report/ar6/wg1/downloads/report/IPCC_AR6_WGI_SPM.pdf#page=17) 同一地理轮廓分列显示不同升温水平，降水与土壤水分各有一行和一条色标。 | 让行表示变量、列表示情景。每行共享单位、范围和中点。 | 无数据区域单独标出，勿与零变化或基准值同色。 |
 
-**迁移练习**　比较材料表面的两次扫描时，先确定同一区域和方向。两张原始图共用色标，差值图说明相减顺序和零点。
-
 [返回设计索引](../design.md) · [视觉与配色](../visual.md)
