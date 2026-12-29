@@ -10,7 +10,7 @@ MCP 默认只返回文字和链接。只有需要比较画面时才传 `inline_p
 {"study":"selection","inline_preview":true}
 ```
 
-下面每组给同一个设计问题提供两种取舍。六张都是 [Top-Conf Figure Gallery](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 中可查的论文图 1。看 `image_index` 对应的实际图像，再读 `question`、`observe` 和 `avoid`。最后一项说明把这种安排用错场景会造成什么误读。
+下面每组给同一个设计问题提供两种取舍。六张都是 [Top-Conf Figure Gallery](https://github.com/qwdwqfwq/topconf-paper-figure-gallery) 中可查的论文图 1。看 `image_index` 对应的实际图像，再读 `question`、`observe` 和 `avoid`。最后一项说明把这种安排用错场景会造成什么误读。图库裁图可能切掉标题或图例。依赖这些细节时，按 `paper` 和 PDF 页序 `page` 核对原页。
 
 | study | 读者要找什么 | 两张图分别怎样回答 |
 |---|---|---|

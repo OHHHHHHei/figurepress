@@ -14,7 +14,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 ### 核对数值属于谁
 
-`expected_labels` 把对象 ID 映射到来自材料的完整标签。它与 `required_text` 可同时传给上述工具。场景展开后用完整 ID，检查原生文件时先用 inspect 获取本页实际 ID。适用于单个文字框、形状或带标签的连线。大小写、运算符和小数位有意义，换行空白按上面的短语规则处理。缺少对象或内容不符报 `label_mismatch`。
+`expected_labels` 把对象 ID 映射到来自材料的完整标签。它与 `required_text` 可同时传给上述工具。场景展开后用完整 ID，检查原生文件时先用 inspect 获取本页实际 ID。检查单个文字框或形状的标签。场景里的 `line.label` 展开为独立文字框，例如连线 `e` 的标注用 `{"e-label":"T ≤ 2"}` 核对。大小写、运算符和小数位有意义，换行空白按上面的短语规则处理。缺少对象或内容不符报 `label_mismatch`。
 
 ```sh
 python3 plugin/figurepress/cli.py validate examples/edge-filter.json --expected-labels '{"before-a-weight":"0.12","before-b-weight":"0.74"}'

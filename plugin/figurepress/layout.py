@@ -142,15 +142,19 @@ def _group(raw, ident, x, y, theme, sizing):
         raise ValueError('native must be a boolean')
     items = _list(raw.get('items'), 'items')
     children = None
+    reusable = not sizing.overrides
     for i in range(count):
         prefix = f'{ident}-{i+1}-' if repeat else f'{ident}-'
-        if children is None or sizing.overrides:
+        if children is None or not reusable:
             local = sizing.nested(prefix)
             blocks = (expand(child, theme, local) for child in items)
             if 'layout' in raw:
                 children = list(arrange(raw, blocks, local))
             else:
                 children = [part for block in blocks for part in block]
+            if repeat and reusable:
+                # Plot axes and traces carry the fully qualified bus ID of their copy.
+                reusable = not any('bus' in child for _, child in children)
         for parents, child in children:
             path = ((prefix[:-1],) if native else ()) + tuple(prefix + name for name in parents)
             yield path, translate(child, prefix, x+i*dx, y+i*dy)

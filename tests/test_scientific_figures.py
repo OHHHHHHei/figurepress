@@ -66,6 +66,14 @@ class ScientificFigures(unittest.TestCase):
         self.assertEqual([i['ids'] for i in issues if 'n-plot-band-2' in i['ids']],
                          [['n-outside', 'n-plot-band-2']])
 
+    def test_repeated_plots_bind_traces_to_their_own_intervals(self):
+        scene = json.loads((ROOT / 'examples/moving-average.json').read_text())
+        plot = next(item for item in scene['items'] if item['id'] == 'plot')
+        scene.update(height=780, items=[dict(kind='repeat', id='g', count=2, dy=400, items=[plot])])
+        self.assertEqual(objects(scene)['g-2-plot-series-1']['bus'], 'g-2-plot')
+        path = render_figure(scene, self.root / 'plots', ['drawio'])['files']['drawio']
+        self.assertEqual(validate_figure(source=path, checks=['edge_crossing'])['issues'], [])
+
     def test_custom_curve_and_radius_are_native(self):
         curve = 'M5 10 C25 -30 80 60 120 20 Q70 120 5 60 L5 10 Z'
         scene = dict(width=300, height=180, items=[
