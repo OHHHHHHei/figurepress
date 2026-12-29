@@ -11,11 +11,16 @@ from zipfile import ZipFile
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / 'plugin' / 'figurepress'))
 
+from drawio_edit import edit_diagram
+from drawio_read import inspect_diagram
+from native_scene import read_native
+from pptx_edit import edit_pptx
+from pptx_read import inspect_pptx
 from quality import validate_figure
 from render import render_figure
 from scene import normalize
 from scene_edit import edit_scene
-from scene_sync import inspect_changes
+from scene_sync import inspect_changes, sync_scene
 from svg_import import scene_from_svg
 from vector_path import commands
 
@@ -65,6 +70,44 @@ class ScientificFigures(unittest.TestCase):
         ops = commands(objects(scene_from_svg(path))['p']['d'])
         self.assertEqual(ops[1], ('C', ((60, 20), (40, 60), (20, 80))))
 
+    def test_native_corner_limits_and_partial_path_import(self):
+        scene = dict(width=360, height=200, items=[
+            dict(kind='roundRect', id='pill', x=15, y=15, w=120, h=84.7, radius=84.7/2),
+            dict(kind='path', id='p', d='M150 15 C160 25 200 60 250 70Z', fill='#123456')])
+        files = self.round_trip(scene)
+        malformed = self.root / 'external.pptx'
+        with ZipFile(files['pptx']) as old, ZipFile(malformed, 'w') as new:
+            for entry in old.namelist():
+                data = old.read(entry)
+                if entry == 'ppt/slides/slide1.xml':
+                    data = data.replace(b'val 50000', b'val 60000').replace(b'<a:close></a:close>', b'')
+                new.writestr(entry, data)
+        diagram = Path(files['drawio'])
+        diagram.write_text(diagram.read_text().replace('arcSize=84.7', 'arcSize=120')
+                           .replace('shape=stencil(', 'flipH=1;shape=stencil('))
+        for source in (malformed, diagram):
+            raw, issues = read_native(source, partial=True)
+            self.assertEqual(len(issues), 1)
+            pill, = normalize(raw)['items']
+            self.assertEqual(pill['radius'], pill['h']/2)
+
+    def test_contrast_inside_filled_contours_and_wrapped_cjk(self):
+        for shape in [dict(kind='path', d='M20 20 L250 20 Q280 90 250 150 L20 150Z'),
+                      dict(kind='polyline', closed=True, points=[[20, 20], [250, 20], [250, 150], [20, 150]])]:
+            label = dict(id='phrase', kind='text', text='多头自注意力机制用于建模长程依赖', wrap=True,
+                         x=42, y=35, w=100, h=100, textColor='#FFFFFF')
+            scene = dict(items=[dict(shape, id='dark', fill='#102030'), label])
+            args = dict(scene=scene, checks=['low_contrast'], required_text=['自注意力机制'])
+            self.assertEqual(validate_figure(**args)['issues'], [])
+            label['textColor'] = '#000000'
+            self.assertEqual(validate_figure(**args)['counts'], {'low_contrast': 1})
+
+    def test_relative_path_edit_moves_endpoints_and_handles(self):
+        self.source.write_text(json.dumps(dict(items=[dict(kind='path', id='contour', d='M0 0 Q5 0 10 10')])))
+        result = edit_scene(self.source, self.root / 'edited', [dict(id='contour', dx=7, dy=9)], ['svg'])
+        item, = json.loads(Path(result['files']['json']).read_text())['items']
+        self.assertEqual(item['d'], 'M 7 9 Q 12 9 17 19')
+
     def test_rejects_ambiguous_or_incomplete_paths(self):
         for d in ('M0 0 H10 Z', 'M0 1 C3 4Z', 'M0 0 L4 5 M3 3 L4 4Z', 'M0 0 Q 2 1 4 3'):
             with self.subTest(d=d), self.assertRaises(ValueError):
@@ -113,6 +156,9 @@ class ScientificFigures(unittest.TestCase):
         self.assertLess(revised['p-series-1']['via'][0][1], y)
         with self.assertRaisesRegex(ValueError, 'sample coordinates'):
             edit_scene(self.source, self.root / 'bad', [dict(id='p-series-1', via=[[10, 10]])])
+        for invalid in [dict(id='p-y-3', text='10 mV'), dict(id='p-x-axis', y1=100)]:
+            with self.assertRaisesRegex(ValueError, 'ticks'):
+                edit_scene(self.source, self.root / 'bad', [invalid])
         with self.assertRaisesRegex(ValueError, 'conflicting'):
             edit_scene(self.source, self.root / 'bad', [change, dict(id='copy', data=[dict(index=2, value=4)])])
         with self.assertRaisesRegex(ValueError, 'lower'):
@@ -128,6 +174,32 @@ class ScientificFigures(unittest.TestCase):
                             dict(id='p', kind='linePlot', y=80, legend=False, series=[dict(name='Stable', values=[0, 0])])])
         self.round_trip(scene)
         self.assertTrue(objects(scene)['legend-swatch-1']['dashed'])
+
+    def test_native_plot_translation_and_linked_data_edits(self):
+        plot = dict(id='plot', kind='linePlot', x=24, y=18, series=[dict(name='A', dataset='score')])
+        outer = dict(id='group', kind='group', native=True, items=[plot])
+        for group in (plot, outer):
+            scene = dict(width=680, height=410, datasets={'score': dict(labels=['A','B','C'], values=[2,4,6])},
+                         items=[group, dict(id='copy', kind='text', x=20, y=320, w=60, h=30, dataset='score', index=2),
+                                dict(id='word', kind='text', x=120, y=320, w=90, h=30, text='helo')])
+            files = self.round_trip(scene)
+            for fmt, edit in [('pptx', edit_pptx), ('drawio', edit_diagram)]:
+                path, dest = files[fmt], self.root / ('edited.'+fmt)
+                if fmt == 'pptx':
+                    shapes = {o['name']: o for o in inspect_pptx(path)['shapes']}
+                else:
+                    shapes = {o.get('scene_id'): o for o in inspect_diagram(path)['cells']}
+                report = validate_figure(source=path, checks=['dataset_mismatch'])
+                self.assertEqual(report['data_status'], 'unverifiable')
+                with self.assertRaisesRegex(ValueError, 'edit_scene'):
+                    edit(path, dest, [dict(id=shapes['copy']['id'], label='9')])
+                moved = shapes[group['id']]
+                edit(path, dest, [dict(id=moved['id'], x=moved['geometry']['x']+30),
+                                  dict(id=shapes['word']['id'], label='hello')])
+                revision = sync_scene(self.source, dest, self.root / 'new', ['svg'])
+                self.assertEqual(revision['issues'], [])
+                self.assertEqual(len(revision['changes']), 2)
+                self.assertFalse(inspect_changes(revision['files']['json'], dest)['changes'])
 
     def test_worked_example_matches_window_calculation(self):
         scene = json.loads((ROOT / 'examples' / 'moving-average.json').read_text())

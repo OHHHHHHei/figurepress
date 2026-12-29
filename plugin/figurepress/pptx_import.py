@@ -73,7 +73,7 @@ def _path(el, obj, shapes):
         if obj.get('scene_kind') == 'path' or not path:
             if style.get('arrow') or obj.get('label'):
                 raise ValueError('unsupported custom path with arrowhead or label')
-            return dict(kind='path', d=_vector_drawing(el, geo), **style)
+            return vector_path.native_path(_vector_drawing(el, geo), style)
         if 'points' in path:
             return dict(kind='polyline', **style, **path)
     meta = binding(el)
@@ -130,7 +130,8 @@ def _item(deck, part, shapes, obj):
     if kind == 'roundRect':
         adjust = child(el, 'spPr', 'prstGeom', 'avLst', 'gd')
         if adjust is not None and adjust.get('name') == 'adj' and adjust.get('fmla', '').startswith('val '):
-            box['radius'] = min(box['w'], box['h']) * float(adjust.get('fmla')[4:]) / 100000
+            fraction = float(adjust.get('fmla')[4:]) / 100000
+            box['radius'] = min(box['w'], box['h']) * max(0, min(fraction, 0.5))
     label = {'runs': obj['runs']} if 'runs' in obj else {'text': obj.get('label', '')}
     return dict(box, kind=kind, **label, **obj['style'])
 

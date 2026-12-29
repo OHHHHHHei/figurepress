@@ -51,6 +51,14 @@ def _parse(data):
     return tuple(result)
 
 
+def native_path(data, style):
+    """Reject unsupported geometry while the native importer can still isolate the object."""
+    ops = commands(data)
+    if style.get('fill', 'none') != 'none' and not closed(ops):
+        raise ValueError('open path with a fill')
+    return dict(kind='path', d=data, **style)
+
+
 def closed(ops):
     """Filled subpaths each require a closing segment."""
     return ops[-1][0] == 'Z' and all(prev[0] == 'Z' for prev, curr in zip(ops, ops[1:]) if curr[0] == 'M')

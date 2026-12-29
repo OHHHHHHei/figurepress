@@ -3,7 +3,7 @@
 from xml.etree import ElementTree as ET
 from zipfile import BadZipFile
 
-from data_bindings import count_errors, key, parse_binding, updates_for
+from data_bindings import check_plot_updates, count_errors, key, parse_binding, plot_notice, updates_for
 from pptx_charts import chart_data
 from pptx_export import OBJECT_URI
 from pptx_format import plain_text, set_text
@@ -20,7 +20,8 @@ def metadata(el):
             continue
         obj = child(ext, 'object')
         attrs = {k: v for k, v in obj.items() if not k.startswith('xmlns')}
-        names = {'stack': 'stack', 'sceneId': 'scene_id', 'sceneKind': 'scene_kind', 'figureRole': 'role'}
+        names = {'stack': 'stack', 'sceneId': 'scene_id', 'sceneKind': 'scene_kind',
+                 'figureRole': 'role', 'plotDataset': 'plot_dataset'}
         result = {key: attrs.pop(name) for name, key in names.items() if name in attrs}
         if 'dataset' in attrs:
             for name in ('index', 'count'):
@@ -78,15 +79,20 @@ def _bodies(el, link):
 
 
 def _links(shapes):
+    links, plots = {}, {}
     for ident, (el, _, _) in shapes.items():
-        link = metadata(el).get('binding')
-        if link:
-            yield ident, link
+        meta = metadata(el)
+        if 'binding' in meta:
+            links[ident] = meta['binding']
+        if 'plot_dataset' in meta:
+            plots[ident] = meta['plot_dataset']
+    return links, plots
 
 
 def audit_data(deck, part, shapes):
-    entries, unchecked = [], {}
-    links = dict(_links(shapes))
+    entries = []
+    links, plots = _links(shapes)
+    unchecked = {i: plot_notice(name) for i, name in plots.items()}
     errors = count_errors(links)
     for ident, (el, _, _) in shapes.items():
         link = links.get(ident)
@@ -108,8 +114,9 @@ def audit_data(deck, part, shapes):
 
 def sync_data(deck, part, shapes, changes, replacements):
     """Stage chart parts alongside the edited slide for a single archive write."""
-    links = dict(_links(shapes))
+    links, plots = _links(shapes)
     updates = updates_for(changes, links)
+    check_plot_updates(updates, plots.values())
     restoring = {edit['id'] for edit in changes if 'bind' in edit}
     names = {entry[0] for entry in updates} | {links[i]['dataset'] for i in restoring}
     for name in names:

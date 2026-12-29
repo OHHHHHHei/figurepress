@@ -24,7 +24,7 @@ SIDES = {'left': (0, 0.5), 'right': (1, 0.5), 'top': (0.5, 0), 'bottom': (0.5, 1
 _HEX = re.compile(r'#[0-9a-fA-F]{6}\Z')
 _EXTRA = {
     'rect': {'stack'}, 'roundRect': {'radius'}, 'path': {'d', 'dashed'},
-    'line': {'label', 'labelOffset', 'labelPosition', 'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route', 'bus', 'fromOffset', 'toOffset'},
+    'line': {'plotDataset', 'label', 'labelOffset', 'labelPosition', 'x1', 'y1', 'x2', 'y2', 'from', 'to', 'fromSide', 'toSide', 'arrow', 'via', 'control', 'dashed', 'route', 'bus', 'fromOffset', 'toOffset'},
     'polyline': {'points', 'arrow', 'closed', 'dashed'}, 'table': {'rows'},
     'chart': {'labels', 'values'}, 'image': {'src'},
 }
@@ -146,6 +146,8 @@ def _item(raw, defaults, base_dir, theme):
             raise ValueError('Close a filled path with Z')
         item['d'] = vector_path.serialize(ops)
     elif kind == 'line':
+        if 'plotDataset' in raw:
+            item['plotDataset'] = _text(raw['plotDataset'], 'plotDataset')
         if 'label' in raw:
             item.update({key: raw[key] for key in ('label', 'labelPosition', 'labelOffset') if key in raw})
         elif 'labelOffset' in raw or 'labelPosition' in raw:

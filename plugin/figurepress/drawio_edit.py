@@ -183,7 +183,8 @@ def edit_diagram(source, output, changes, page=None) -> dict:
             before = drawio_view(cells, model)
         updated = dict.fromkeys(_edit(change, cells) for change in edits)
         if any(edit.keys() & {'label', 'runs', 'data'} for edit in edits):
-            linked = [drawio.describe(i, *pair) for i, pair in cells.items() if 'fpLink=' in pair[1].get('style', '')]
+            linked = [drawio.describe(i, *pair) for i, pair in cells.items()
+                      if any(key in pair[1].get('style', '') for key in ('fpLink=', 'fpPlotDataset='))]
             for change in linked_edits(linked, edits):
                 updated[_edit(change, cells)] = None
         result = {'page': selected, 'updated': list(updated)}

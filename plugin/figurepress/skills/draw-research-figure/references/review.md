@@ -8,7 +8,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 
 检查现有文件时，`render_preview` 会附上保存的预览，`preview_diff` 会在生成对照图后附上该图。二者也支持 `inline_preview:false`。场景缩略图能帮助检查构图，最终换行和手工编辑效果要看对应原生文件的预览。
 
-对比度检查取文字框自身的实色填充，透明框按绘制顺序取中心点下的实色或页面底色。图片、渐变、复杂轮廓和局部遮挡仍需看图。用 `render_preview` 的 `grayscale:true` 单独生成灰度 PNG，原文件保持原色，需要 Pillow。
+对比度检查取文字框自身的实色填充，透明框按绘制顺序取中心点下的实色或页面底色。填充路径和闭合多边形按文字中心是否落在轮廓内估算，曲线经分段采样。图片、渐变和局部遮挡仍需看图。用 `render_preview` 的 `grayscale:true` 单独生成灰度 PNG，原文件保持原色，需要 Pillow。
 
 `validate_figure` 和三种场景生成工具接受 `required_text`。例如 `["T ≤ 2","T > 2"]` 会检查两个分支的条件。每个短语在单个标签内区分大小写与运算符，连续空白按一个空格匹配。缺失时 `missing_text` 报告 `expected`。命令行可用 `validate figure.json --required-text "T ≤ 2" "T > 2"`。图中的位置、条件与分支是否对应以及推论是否成立仍需对照原材料。
 
@@ -46,7 +46,7 @@ MCP 的 `render_figure`、`render_svg_reference` 和 `edit_scene` 先返回 JSON
 | `detached_endpoint` | 带绑定信息的端点缺少目标或偏离目标 |
 | `misalignment`、`uneven_spacing` | 至少三个相近的同尺寸节点可能未对齐或间距不一致 |
 
-`data_status` 为 `consistent`、`inconsistent` 或 `unverifiable`。`unverified_data` 列出未绑定的数据对象。缺少绑定或数据时，即使问题数为零，也不能据此认定各值一致。
+`data_status` 为 `consistent`、`inconsistent` 或 `unverifiable`。`unverified_data` 列出无法核实的数据对象。原生文件中的折线只保留绘制坐标和所用数据集名称，无法从中核实数值。修订共享数字时对原始 JSON 使用 `edit_scene`。缺少绑定或数据时，即使问题数为零，也不能据此认定各值一致。
 
 `counts` 给出各项总数。`issues` 默认最多返回 30 条，包含对象 ID、修改建议和部分参考参数。`truncated` 表示还有更多结果。`skipped` 列出缺少显式坐标等无法定位的对象。工具不修改文件。
 

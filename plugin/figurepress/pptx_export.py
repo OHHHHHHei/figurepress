@@ -122,6 +122,8 @@ def _text_body(text, item, tag='p:txBody'):
 
 def _object_extension(item):
     attrs = dict(item.get('binding', {}))
+    if item.get('plotDataset'):
+        attrs['plotDataset'] = item['plotDataset']
     if item['kind'] in ('path', 'polyline'):
         attrs['sceneKind'] = item['kind']
     if item.get('stack'):

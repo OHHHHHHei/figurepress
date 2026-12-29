@@ -94,7 +94,7 @@ def _stencil(obj, cell):
                 points.append([geo[a] + float(step.attrib[a+suffix])*geo[size]/float(stencil.attrib[size])
                                for a, size in [('x', 'w'), ('y', 'h')]])
             ops.append((code, points))
-        return dict(kind='path', d=vector_path.serialize(ops), **_style(obj))
+        return vector_path.native_path(vector_path.serialize(ops), _style(obj))
     if stencil.get('name') != 'Polygon' or path is None or tag(path[-1]) != 'close':
         raise ValueError('unsupported custom stencil')
     points = [[geo[a] + float(p.get(a))*geo[size]/float(stencil.get(size))
@@ -115,6 +115,8 @@ def _item(obj, cell):
         raise ValueError('relative vertex geometry')
     shape = style.get('shape', 'rectangle')
     if shape == 'stencil':
+        if float(style.get('rotation', 0)) or any(style.get(k) == '1' for k in ('flipH', 'flipV')):
+            raise ValueError('rotated or mirrored custom stencil')
         return _stencil(obj, cell)
     result = {**geo, **_style(obj)}
     if float(style.get('rotation', 0)):
@@ -130,7 +132,7 @@ def _item(obj, cell):
     if shape == 'rectangle' and style.get('rounded') == '1':
         shape = 'roundRect'
         if style.get('absoluteArcSize') == '1' and 'arcSize' in style:
-            result['radius'] = float(style['arcSize']) / 2
+            result['radius'] = max(0, min(float(style['arcSize']), geo['w'], geo['h'])) / 2
     kinds = {'rectangle': 'rect', 'roundRect': 'roundRect', 'ellipse': 'ellipse', 'rhombus': 'diamond', 'text': 'text'}
     if shape not in kinds:
         raise ValueError(f'unsupported shape {shape}')

@@ -12,7 +12,7 @@ When a model renders or edits a scene through MCP, it can see a preview and layo
 
 FigurePress can arrange modules in rows and columns, expand nodes to fit labels, size the canvas, route around obstacles and preserve native groups. The [dilated convolution example](examples/dilation.json) shows how sample spacing changes coverage while keeping the sample count and grid scale fixed.
 
-Use filled Bézier contours, connector annotations and wrapped labels to explain a mechanism. The [moving average example](examples/moving-average.json) pairs one calculation with a complete plot. Editing the scene data redraws the traces and interval bands on shared axes. The exported curves, legends and axes remain individually editable.
+Use filled Bézier contours, connector annotations and wrapped labels to explain a mechanism. The [moving average example](examples/moving-average.json) pairs one calculation with a complete plot. Editing the scene data redraws the traces and interval bands on shared axes. The exported curves, legends and axes remain individually editable. Revise datasets used in line plots through the original scene JSON to keep the curves and linked labels in sync.
 
 Use one dataset for a table, a column chart, and text labels. Editing a linked value with FigurePress updates the other copies on that page, including the embedded Excel data in a PPTX slide. Quality checks flag inconsistent values and locate overflowing table cells. See the [rainfall scene](examples/rainfall.json).
 

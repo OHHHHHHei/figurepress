@@ -112,16 +112,37 @@ def _legend(items, keys, width, style):
     return y + row
 
 
+def plot_sources(items, prefix='', positioned=True):
+    """Locate movable plot sources. A repeated or auto-placed copy has no independent origin."""
+    for item in items:
+        name = prefix + item['id']
+        if item['kind'] == 'linePlot':
+            yield name, item if positioned else None
+        elif item['kind'] == 'group':
+            yield from plot_sources(item['items'], name+'-', positioned and 'layout' not in item)
+        elif item['kind'] == 'repeat':
+            for i in range(1, item['count']+1):
+                yield from plot_sources(item['items'], f'{name}-{i}-', False)
+
+
+def derived_fields(part):
+    """Coordinates and tick values must continue to follow the common scale."""
+    if part.startswith('band-'):
+        return {'points', 'closed'}
+    if part.startswith(('series-', 'x-tick-', 'y-tick-')) or part in ('x-axis', 'y-axis'):
+        return {'x1', 'x2', 'y1', 'y2', 'control', 'via', 'from', 'to', 'route'}
+    if part.startswith(('x-', 'y-')) and part[2:].isdigit():
+        return {'x', 'y', 'dx', 'dy', 'text', 'runs'}
+    return set()
+
+
 def _plot_edits(name, series, overrides):
     """Keep the trace and its swatch in sync without pinning computed data coordinates."""
     for i, trace in enumerate(series, 1):
         line = overrides.get(f'{name}-series-{i}', {})
         key = overrides.get(f'{name}-swatch-{i}', {})
-        band = overrides.get(f'{name}-band-{i}', {})
-        if not all(isinstance(p, dict) for p in (line, key, band)):
+        if not all(isinstance(p, dict) for p in (line, key)):
             raise ValueError('overrides must contain objects')
-        if {'x1', 'x2', 'y1', 'y2', 'control', 'via', 'from', 'to', 'route'} & line.keys() or 'points' in band:
-            raise ValueError(f'{name}: edit data or intervals instead of overriding sample coordinates')
         for field in trace.style:
             if field in line and field in key and line[field] != key[field]:
                 raise ValueError(f'{name}: conflicting {field} for series {i} and its legend')
@@ -191,9 +212,17 @@ def _plot(raw, width, style, theme, sizing):
         trace = points(s.values)
         line = dict(kind='line', id=f'series-{i}', x1=trace[0][0], y1=trace[0][1],
                     x2=trace[-1][0], y2=trace[-1][1], fill='none', bus=bus, **s.style)
+        spec = raw['series'][i-1]
+        if 'dataset' in spec:
+            line['plotDataset'] = spec['dataset']
         if len(trace) > 2:
             line['via'] = trace[1:-1]
         items.append(line)
+    if sizing.overrides:
+        for item in items:
+            patch = sizing.overrides.get(bus+'-'+item['id'], {})
+            if isinstance(patch, dict) and derived_fields(item['id']).intersection(patch):
+                raise ValueError(f'{bus}: edit the plot source instead of overriding sample coordinates or ticks')
     return items
 
 

@@ -9,13 +9,19 @@ from data_bindings import datasets, updates_for
 from fields import _list, _number, _text
 from layout import expand, root_items
 from composition import Sizing
+from plots import plot_sources
 from render import render_figure
 from scene_schema import load_scene
 from scene import normalize
 from themes import scene_theme
+from vector_path import transform
 
 
 def _patch(item, fields, original):
+    if original['kind'] == 'path' and ('dx' in fields or 'dy' in fields):
+        data = fields.get('d', item.get('d', original['d']))
+        dx, dy = (_number(fields.pop(axis, 0), axis) for axis in ('dx', 'dy'))
+        fields['d'] = transform(data, dx, dy)
     for axis in 'xy':
         delta = 'd'+axis
         if original['kind'] == 'repeat':
@@ -68,6 +74,7 @@ def _apply(scene, changes, origin):
     roots = {obj['id']: obj for obj in items}
     sources = datasets(scene.get('datasets', {}))
     expanded = _expanded_items(scene, sources, origin, changes)
+    roots.update((name, item) for name, item in plot_sources(items) if item is not None)
     updated, writes, links = {}, [], {}
     moves = []
     layout_changed = False

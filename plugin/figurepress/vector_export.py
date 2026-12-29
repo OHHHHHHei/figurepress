@@ -187,6 +187,8 @@ def _mx_meta(item):
         style = 'fpId=' + quote(item['id'], safe='') + ';'
     if item['kind'] == 'polyline':
         style += 'fpKind=polyline;'
+    if item.get('plotDataset'):
+        style += 'fpPlotDataset=' + quote(item['plotDataset'], safe='') + ';'
     if item.get('bus'):
         style += 'fpBus=' + quote(item['bus'], safe='') + ';'
     if item.get('stack'):

@@ -110,6 +110,18 @@ def updates_for(changes, links):
     return updates
 
 
+def plot_notice(name):
+    return f'{name}: native linePlot coordinates cannot verify values. Use edit_scene on the original JSON to redraw.'
+
+
+def check_plot_updates(updates, plots):
+    """A native file has the trace but not the source scale, intervals and other series."""
+    changed = {entry[0] for entry in updates}
+    for name in plots:
+        if name in changed:
+            raise ValueError(f'Cannot update only part of a dataset. {plot_notice(name)}')
+
+
 def count_errors(links):
     """Every representation of a dataset on one page must declare the same size."""
     counts = defaultdict(set)
